@@ -3,17 +3,17 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
-import { and, eq, ne } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { auth } from './auth.ts'
 import { db } from './db.ts'
 import { account } from './auth-schema.ts'
-import { email, swipe, actions } from './schema.ts'
-import { inbox, act } from './gmail.ts'
+import { email, swipe, cleanup, actions, sorts, rule } from './schema.ts'
+import * as gmail from './gmail.ts'
 
-const app = new Hono<{ Variables: { user: string; token: string } }>()
+const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
   .use(cors({ origin: 'http://localhost:8081', credentials: true }))
   .on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw))
-  .use('/mail/*', async (c, next) => {
+  .use(async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session) return c.body(null, 401)
     const [google] = await db
@@ -25,32 +25,253 @@ const app = new Hono<{ Variables: { user: string; token: string } }>()
       headers: c.req.raw.headers,
     })
     c.set('user', session.user.id)
-    c.set('token', accessToken)
+    c.set('api', gmail.client(accessToken))
     await next()
   })
   .get('/mail', async (c) => {
-    const userId = c.get('user')
-    const seen = await db
-      .select({ id: swipe.emailId })
-      .from(swipe)
-      .where(and(eq(swipe.userId, userId), ne(swipe.action, 'unsubscribe')))
-    const emails = await inbox(c.get('token'), new Set(seen.map((s) => s.id)))
+    const [user, api] = [c.get('user'), c.get('api')]
+    const skip = await kept(user)
+    const emails = await Promise.all(
+      (await gmail.find(api, { labelIds: ['INBOX'] }, skip, 20)).map((id) => gmail.read(api, id)),
+    )
     if (emails.length)
       await db
         .insert(email)
-        .values(
-          emails.map(({ text, html, unsubscribe, ...e }) => ({ ...e, unsubscribe: Boolean(unsubscribe), userId })),
-        )
+        .values(emails.map(({ text, html, ...e }) => ({ ...e, userId: user })))
         .onConflictDoNothing()
-    return c.json(emails)
+    const like = new Map(
+      await Promise.all(
+        [...new Set(emails.map((e) => e.from))].map(
+          async (from) => [from, (await gmail.find(api, { q: gmail.search({ from }) }, skip)).length] as const,
+        ),
+      ),
+    )
+    return c.json({
+      emails: emails.map((e) => ({ ...e, like: like.get(e.from)! })),
+      left: (await gmail.total(api)) - skip.size,
+      cards: await db.$count(swipe, single(user)),
+    })
   })
-  .post('/mail/:id/:action', zValidator('param', z.object({ id: z.string(), action: z.enum(actions) })), async (c) => {
-    const { id, action } = c.req.valid('param')
-    const open = await act(c.get('token'), id, action)
-    await db.insert(swipe).values({ userId: c.get('user'), emailId: id, action })
-    return c.json({ open })
+  .post(
+    '/mail/:id/:action',
+    zValidator('param', z.object({ id: z.string(), action: z.enum(actions) })),
+    zValidator('json', z.object({ folders: z.array(z.string()) })),
+    async (c) => {
+      const { id, action } = c.req.valid('param')
+      const { folders } = c.req.valid('json')
+      const open = action === 'unsubscribe' ? await gmail.unsubscribe(c.get('api'), id) : null
+      await gmail.move(c.get('api'), [id], action, folders)
+      await db.insert(swipe).values({ userId: c.get('user'), emailId: id, action, folders })
+      return c.json({ open })
+    },
+  )
+  .delete('/mail/:id', async (c) => {
+    const [last] = await db
+      .select()
+      .from(swipe)
+      .where(and(single(c.get('user')), eq(swipe.emailId, c.req.param('id'))))
+    await gmail.move(c.get('api'), [last.emailId], last.action, last.folders, true)
+    await db.delete(swipe).where(eq(swipe.id, last.id))
+    return c.body(null, 204)
+  })
+  .get('/folders', async (c) => c.json(await gmail.folders(c.get('api'))))
+  .get('/folders/suggested', zValidator('query', z.object({ from: z.string() })), async (c) => {
+    const { from } = c.req.valid('query')
+    const { rows } = await db.execute<{ id: string; same: boolean }>(sql`
+      select folder as id, bool_or(e."from" = ${from}) as same
+      from swipe s join email e on e.user_id = s.user_id and e.id = s.email_id, unnest(s.folders) folder
+      where s.user_id = ${c.get('user')}
+      group by folder
+      order by same desc, bool_or(e.domain = split_part(${from}, '@', 2)) desc, max(s.created_at) desc
+      limit 20`)
+    return c.json(rows)
+  })
+  .post('/folders', zValidator('json', z.object({ name: z.string().min(1) })), async (c) =>
+    c.json({ id: await gmail.folder(c.get('api'), c.req.valid('json').name) }),
+  )
+  .put('/folders/:id/rule', zValidator('json', z.object({ rule: rule.nullable() })), async (c) => {
+    await gmail.setRule(c.get('api'), c.req.param('id'), c.req.valid('json').rule)
+    return c.body(null, 204)
+  })
+  .get('/cleanups', async (c) => {
+    const [user, api] = [c.get('user'), c.get('api')]
+    const skip = await kept(user)
+    const counted = await Promise.all(
+      (await suggest(user)).map(async (s) => ({
+        ...s,
+        count: (await gmail.find(api, { q: gmail.search({ from: s.from }) }, skip)).length,
+      })),
+    )
+    return c.json({
+      suggested: counted
+        .filter((s) => s.count >= 5)
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10),
+      done: await db
+        .select({
+          id: cleanup.id,
+          action: cleanup.action,
+          rule: cleanup.rule,
+          folders: cleanup.folders,
+          ranAt: cleanup.ranAt,
+          count: db.$count(swipe, eq(swipe.cleanupId, cleanup.id)),
+        })
+        .from(cleanup)
+        .where(and(eq(cleanup.userId, user), isNotNull(cleanup.ranAt)))
+        .orderBy(desc(cleanup.ranAt)),
+    })
+  })
+  .post(
+    '/cleanups',
+    zValidator(
+      'json',
+      z.object({
+        action: z.enum(sorts),
+        rule,
+        folders: z.array(z.string()),
+        later: z.boolean(),
+        unsubscribe: z.boolean(),
+        future: z.boolean(),
+      }),
+    ),
+    async (c) => {
+      const [user, api, body] = [c.get('user'), c.get('api'), c.req.valid('json')]
+      await db
+        .delete(cleanup)
+        .where(
+          and(
+            eq(cleanup.userId, user),
+            isNull(cleanup.ranAt),
+            sql`${cleanup.rule}->>'from' = ${body.rule.from ?? null}`,
+          ),
+        )
+      const [{ id }] = await db
+        .insert(cleanup)
+        .values({ ...body, userId: user, ranAt: body.later ? null : new Date() })
+        .returning({ id: cleanup.id })
+      if (body.later) return c.json({ open: null })
+      const ids = await gmail.find(api, { q: gmail.search(body.rule) }, await kept(user))
+      await db.execute(sql`
+        insert into swipe (user_id, email_id, action, folders, cleanup_id)
+        select ${user}, email_id, ${body.action}, ${sql.param(body.folders)}::text[], ${id}
+        from unnest(${sql.param(ids)}::text[]) with ordinality as found (email_id, position)
+        order by position`)
+      await gmail.move(api, ids, body.action, body.folders)
+      if (body.future) await Promise.all(body.folders.map((folder) => gmail.setRule(api, folder, body.rule)))
+      if (!body.unsubscribe || !ids.length) return c.json({ open: null })
+      await db.insert(swipe).values({ userId: user, emailId: ids[0], action: 'unsubscribe' })
+      return c.json({ open: await gmail.unsubscribe(api, ids[0]) })
+    },
+  )
+  .delete('/cleanups/:id', zValidator('param', z.object({ id: z.coerce.number() })), async (c) => {
+    const [user, { id }] = [c.get('user'), c.req.valid('param')]
+    const [done] = await db
+      .select()
+      .from(cleanup)
+      .where(and(eq(cleanup.userId, user), eq(cleanup.id, id)))
+    await gmail.move(c.get('api'), await sorted(id), done.action, done.folders, true)
+    await db.delete(cleanup).where(eq(cleanup.id, id))
+    return c.body(null, 204)
+  })
+  .get(
+    '/group',
+    zValidator(
+      'query',
+      z.object({
+        rule: z
+          .string()
+          .transform((text) => JSON.parse(text))
+          .pipe(rule)
+          .optional(),
+        cleanup: z.coerce.number().optional(),
+        folder: z.string().optional(),
+        offset: z.coerce.number().default(0),
+      }),
+    ),
+    async (c) => {
+      const [api, { offset, ...by }] = [c.get('api'), c.req.valid('query')]
+      const ids = by.cleanup
+        ? await sorted(by.cleanup)
+        : by.folder
+          ? await gmail.find(api, { labelIds: [by.folder] }, undefined, offset + 20)
+          : await gmail.find(api, { q: gmail.search(by.rule ?? {}) }, await kept(c.get('user')))
+      const page = (list: string[]) => Promise.all(list.map((id) => gmail.meta(api, id)))
+      return c.json({
+        count: ids.length,
+        since: (await page(ids.slice(-1)))[0]?.date ?? null,
+        emails: await page(ids.slice(offset, offset + 20)),
+      })
+    },
+  )
+  .get('/progress', async (c) => {
+    const { rows } = await db.execute<{
+      round: number
+      action: (typeof actions)[number]
+      count: number
+      cleanups: number
+    }>(sql`
+      select round::int, action, count(*)::int as count, count(distinct cleanup_id)::int as cleanups
+      from (
+        select action, cleanup_id, 1 + count(*) filter (where cleanup_id is null and action <> 'unsubscribe')
+          over (order by id rows between unbounded preceding and 1 preceding) / 100 as round
+        from swipe where user_id = ${c.get('user')}
+      ) rounds
+      group by round, action
+      order by round desc`)
+    return c.json(rows)
   })
 
 export type AppType = typeof app
 
 serve({ fetch: app.fetch, port: 3000 }, (info) => console.log(`http://localhost:${info.port}`))
+
+const single = (user: string) => and(eq(swipe.userId, user), isNull(swipe.cleanupId), ne(swipe.action, 'unsubscribe'))
+
+async function kept(user: string) {
+  const rows = await db
+    .select({ id: swipe.emailId })
+    .from(swipe)
+    .where(and(eq(swipe.userId, user), eq(swipe.action, 'keep')))
+  return new Set(rows.map((row) => row.id))
+}
+
+async function sorted(cleanupId: number) {
+  const rows = await db
+    .select({ id: swipe.emailId })
+    .from(swipe)
+    .where(eq(swipe.cleanupId, cleanupId))
+    .orderBy(swipe.id)
+  return rows.map((row) => row.id)
+}
+
+async function suggest(user: string) {
+  const { rows } = await db.execute<{
+    from: string
+    action: (typeof sorts)[number]
+    folders: string[]
+    agreed: number
+    seen: number
+    unsubscribe: boolean
+    sure: boolean
+    later: boolean
+  }>(sql`
+    select "from", action, folders, agreed, seen, unsubscribe, agreed >= 5 and agreed * 10 >= seen * 9 as sure, exists (
+      select from cleanup where user_id = ${user} and ran_at is null and rule->>'from' = top."from"
+    ) as later
+    from (
+      select distinct on (e."from") e."from", s.action, count(*)::int as agreed,
+        mode() within group (order by s.folders) as folders,
+        sum(count(*)) over sender::int as seen,
+        bool_or(bool_or(e.unsubscribe)) over sender as unsubscribe,
+        max(max(s.created_at)) over sender as last
+      from swipe s join email e on e.user_id = s.user_id and e.id = s.email_id
+      where s.user_id = ${user} and s.cleanup_id is null and s.action <> 'unsubscribe'
+      group by e."from", s.action
+      window sender as (partition by e."from")
+      order by e."from", count(*) desc
+    ) top
+    where action <> 'keep' and agreed >= 3 and agreed * 4 >= seen * 3
+    order by last desc
+    limit 20`)
+  return rows
+}

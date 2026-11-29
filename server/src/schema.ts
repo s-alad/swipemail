@@ -1,7 +1,17 @@
-import { pgTable, text, timestamp, boolean, serial, primaryKey } from 'drizzle-orm/pg-core'
+import { pgTable, text, timestamp, boolean, serial, integer, jsonb, primaryKey, index } from 'drizzle-orm/pg-core'
+import { z } from 'zod'
 import { user } from './auth-schema.ts'
 
-export const actions = ['keep', 'delete', 'archive', 'unsubscribe'] as const
+export const sorts = ['keep', 'delete', 'archive', 'folder'] as const
+export const actions = [...sorts, 'unsubscribe'] as const
+
+export const rule = z.object({
+  from: z.string().optional(),
+  subject: z.array(z.string()).optional(),
+  not: z.array(z.string()).optional(),
+  older: z.enum(['1m', '6m', '1y']).optional(),
+})
+export type Rule = z.infer<typeof rule>
 
 export const email = pgTable(
   'email',
@@ -20,12 +30,29 @@ export const email = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.id] })],
 )
 
-export const swipe = pgTable('swipe', {
+export const cleanup = pgTable('cleanup', {
   id: serial('id').primaryKey(),
   userId: text('user_id')
     .notNull()
     .references(() => user.id, { onDelete: 'cascade' }),
-  emailId: text('email_id').notNull(),
-  action: text('action', { enum: actions }).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  action: text('action', { enum: sorts }).notNull(),
+  rule: jsonb('rule').$type<Rule>().notNull(),
+  folders: text('folders').array().notNull(),
+  ranAt: timestamp('ran_at'),
 })
+
+export const swipe = pgTable(
+  'swipe',
+  {
+    id: serial('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    emailId: text('email_id').notNull(),
+    action: text('action', { enum: actions }).notNull(),
+    folders: text('folders').array().notNull().default([]),
+    cleanupId: integer('cleanup_id').references(() => cleanup.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('swipe_user_email').on(t.userId, t.emailId)],
+)

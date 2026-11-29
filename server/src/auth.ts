@@ -12,12 +12,14 @@ export const auth = betterAuth({
     google: {
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
-      scope: ['https://www.googleapis.com/auth/gmail.modify'],
+      scope: ['https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/gmail.settings.basic'],
       accessType: 'offline',
       prompt: 'consent',
     },
   },
   account: { encryptOAuthTokens: true },
+  user: { deleteUser: { enabled: true } },
+  session: { freshAge: 0 },
   plugins: [expo()],
   trustedOrigins: ['swipemail://', 'exp://', 'http://localhost:8081'],
 })
