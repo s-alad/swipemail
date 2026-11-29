@@ -5,7 +5,7 @@ import type { DOMProps } from 'expo/dom'
 
 const width = 600
 
-export default function EmailView({ html, fade }: { html: string; fade: string | null; dom?: DOMProps }) {
+export default function EmailView({ html }: { html: string; dom?: DOMProps }) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ scale: 1, height: 0 })
 
@@ -32,18 +32,6 @@ export default function EmailView({ html, fade }: { html: string; fade: string |
           background: '#fff',
         }}
       />
-      {fade && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 96,
-            background: `linear-gradient(transparent, ${fade})`,
-          }}
-        />
-      )}
     </div>
   )
 }

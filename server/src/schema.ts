@@ -5,12 +5,16 @@ import { user } from './auth-schema.ts'
 export const sorts = ['keep', 'delete', 'archive', 'folder'] as const
 export const actions = [...sorts, 'unsubscribe'] as const
 
-export const rule = z.object({
-  from: z.string().optional(),
-  subject: z.array(z.string()).optional(),
-  not: z.array(z.string()).optional(),
-  older: z.enum(['1m', '6m', '1y']).optional(),
-})
+const words = z.array(z.string().min(1)).min(1).optional()
+
+export const rule = z
+  .object({
+    from: z.string().min(1).optional(),
+    subject: words,
+    not: words,
+    older: z.enum(['1m', '6m', '1y']).optional(),
+  })
+  .refine((rule) => Object.values(rule).some(Boolean))
 export type Rule = z.infer<typeof rule>
 
 export const email = pgTable(

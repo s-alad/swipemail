@@ -128,10 +128,10 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       z.object({
         action: z.enum(sorts),
         rule,
-        folders: z.array(z.string()),
-        later: z.boolean(),
-        unsubscribe: z.boolean(),
-        future: z.boolean(),
+        folders: z.array(z.string()).default([]),
+        later: z.boolean().default(false),
+        unsubscribe: z.boolean().default(false),
+        future: z.boolean().default(false),
       }),
     ),
     async (c) => {

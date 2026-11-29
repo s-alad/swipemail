@@ -1,323 +1,212 @@
-import { useLayoutEffect, useState } from 'react'
-import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import { router, useLocalSearchParams } from 'expo-router'
 import * as Linking from 'expo-linking'
-import * as Haptics from 'expo-haptics'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler'
-import Animated, {
-  Easing,
-  LinearTransition,
-  type SharedValue,
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-  withSequence,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
-import { StyleSheet, useUnistyles } from 'react-native-unistyles'
-import { parseResponse, type InferRequestType, type InferResponseType } from 'hono/client'
-import { client as api } from './auth'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
+import { GestureDetector, useTapGesture } from 'react-native-gesture-handler'
+import { StyleSheet } from 'react-native-unistyles'
+import { Check, ChevronRight } from 'lucide-react-native'
+import { cleanups, client, folders, mail, shift, useSwipe, type Action, type Email, type Swiped } from './api'
+import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Tips } from './cards'
+import { icons, sorts, Stage, type Head } from './stage'
 import EmailView from './email-view'
-
-type Email = InferResponseType<typeof api.mail.$get>[number]
-type Action = InferRequestType<(typeof api.mail)[':id'][':action']['$post']>['param']['action']
-
-const zones = [
-  { action: 'keep', color: '#00c46a', hint: 'keep →' },
-  null,
-  null,
-  { action: 'unsubscribe', color: '#ffb300', hint: '↙ unsubscribe' },
-  { action: 'delete', color: '#ff1f3d', hint: '← delete' },
-  null,
-  { action: 'archive', color: '#1e6bff', hint: '↑ archive' },
-  null,
-] as const
-
-const pull = { mass: 1, stiffness: 300, damping: 20 }
-const bounce = { mass: 1, stiffness: 200, damping: 15 }
-
-const sector = (x: number, y: number) => {
-  'worklet'
-  return (Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8
-}
+import { cap, count, day, past, path } from './ui'
+import { colors } from './theme'
 
 export function Deck() {
-  const client = useQueryClient()
-  const { width, height } = useWindowDimensions()
-  const x = useSharedValue(0)
-  const y = useSharedValue(0)
-  const ox = useSharedValue(0)
-  const oy = useSharedValue(0)
-  const hover = useSharedValue(-1)
-  const zone = useSharedValue(-1)
-  const flash = useSharedValue(-1)
-  const glow = useSharedValue(0)
-  const reach = useDerivedValue(() => Math.min(Math.hypot(x.value, y.value) / 100, 1))
+  const { intro } = useLocalSearchParams<{ intro?: string }>()
+  const inbox = useQuery(mail)
+  const bulk = useQuery(cleanups).data?.suggested.find((s) => s.sure && !s.later)
+  const [step, setStep] = useState<number>()
+  const [rested, setRested] = useState(0)
+
+  if (inbox.isError) return <Offline onRetry={() => inbox.refetch()} />
+  if (!inbox.data) return <View style={styles.screen} />
+  const { emails, left, cards } = inbox.data
+  const at = step ?? (intro || !cards ? 0 : 7)
+  const head = { left, note: `${cards % 100} of 100`, part: (cards % 100) / 100 }
+  if (at === 0) return <Intro left={left} onStart={() => setStep(1)} onSkip={() => setStep(7)} />
+  if (at < 6) return <Lesson step={at} left={left} onDone={() => setStep(at + 1)} />
+  if (at === 6) return <Tips head={head} onDone={() => setStep(7)} />
+  if (cards && cards % 100 === 0 && rested !== cards)
+    return <Round left={left} round={cards / 100} onNext={() => setRested(cards)} />
+  if (bulk) return <Bulk key={bulk.from} bulk={bulk} head={head} />
+  if (emails.length) return <Sorting email={emails[0]} head={head} />
+  return left > 0 ? <View style={styles.screen} /> : <CaughtUp />
+}
+
+function Sorting({ email, head }: { email: Email; head: Head }) {
+  const cache = useQueryClient()
+  const swipe = useSwipe()
+  const undo = useMutation({
+    mutationFn: (email: Email) => client.mail[':id'].$delete({ param: { id: email.id } }),
+    onSuccess: (_, email) => shift(cache, email, -1),
+  })
+  const swipes = useMutationState({
+    filters: { mutationKey: ['swipe'], status: 'success' },
+    select: (mutation) => ({ id: mutation.mutationId, ...(mutation.state.variables as Swiped) }),
+  })
+  const [undone, setUndone] = useState(0)
   const [open, setOpen] = useState(false)
-  const [unsubscribed, setUnsubscribed] = useState<string[]>([])
-
-  const mail = useQuery({ queryKey: ['mail'], queryFn: () => api.mail.$get().then((r) => r.json()) })
-  const emails = mail.data ?? []
-
-  const mutation = useMutation({
-    mutationFn: ({ email, action }: { email: Email; action: Action }) =>
-      api.mail[':id'][':action'].$post({ param: { id: email.id, action } }),
-    onMutate: ({ email }) => client.setQueryData<Email[]>(['mail'], (list) => list?.filter((e) => e.id !== email.id)),
-    onError: (_, { email }) => client.setQueryData<Email[]>(['mail'], (list) => [email, ...(list ?? [])]),
-    onSettled: () =>
-      client.isMutating() === 1 &&
-      !client.getQueryData<Email[]>(['mail'])?.length &&
-      client.invalidateQueries({ queryKey: ['mail'] }),
-    retry: 2,
-  })
-
-  const unsubscribe = useMutation({
-    mutationFn: (email: Email) =>
-      parseResponse(api.mail[':id'][':action'].$post({ param: { id: email.id, action: 'unsubscribe' } })),
-    onSuccess: ({ open }, email) => {
-      setUnsubscribed((ids) => [...ids, email.id])
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-      if (open) Linking.openURL(open)
-    },
-    onError: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
-  })
-
-  const [top, next] = emails
-  const stamped = !!top && unsubscribed.includes(top.id)
-  const reachable = (i: number) => {
-    'worklet'
-    return !!zones[i] && (!open || i % 4 === 0) && (i !== 3 || (!!top?.unsubscribe && !stamped))
+  const stopped = swipes.some((s) => s.action === 'unsubscribe' && s.email.id === email.id)
+  const last = swipes.findLast((s) => s.action !== 'unsubscribe')
+  const act = (action: Action) => {
+    if (action !== 'unsubscribe') setOpen(false)
+    if (action === 'folder') return router.push({ pathname: '/pick', params: { id: email.id } })
+    swipe.mutate({ email, action })
   }
-
-  useLayoutEffect(() => {
-    x.value = 0
-    y.value = 0
-    ox.value = 0
-    oy.value = 0
-    hover.value = -1
-    zone.value = -1
-  }, [top?.id])
-
-  const swipe = (action: Exclude<Action, 'unsubscribe'>) => {
-    mutation.mutate({ email: emails[0], action })
-    setOpen(false)
-  }
-
-  const splash = (i: number) => {
-    'worklet'
-    flash.value = i
-    glow.value = withSequence(withTiming(0.7, { duration: 50 }), withTiming(0, { duration: 400 }))
-  }
-
-  const fling = (i: 0 | 4 | 6) => {
-    'worklet'
-    const out = { duration: 260, easing: Easing.out(Easing.cubic) }
-    const angle = (i * Math.PI) / 4
-    splash(i)
-    hover.value = i
-    zone.value = i
-    x.value = withTiming(x.value + Math.round(Math.cos(angle)) * width * 1.4, out, () =>
-      scheduleOnRN(swipe, zones[i].action),
-    )
-    y.value = withTiming(y.value + Math.round(Math.sin(angle)) * height, out)
-  }
-
-  const pan = usePanGesture({
-    activeOffsetX: open ? [-20, 20] : undefined,
-    failOffsetY: open ? [-20, 20] : undefined,
-    onUpdate: (e) => {
-      x.value = e.translationX
-      y.value = e.translationY
-      const i = sector(x.value, y.value)
-      const angle = (i * Math.PI) / 4
-      const along = (x.value * Math.cos(angle) + y.value * Math.sin(angle)) * 0.75 + 50
-      hover.value = reachable(i) ? i : -1
-      const next = Math.hypot(x.value, y.value) > (zone.value === i ? 70 : 100) ? hover.value : -1
-      ox.value = withSpring(next < 0 ? 0 : Math.cos(angle) * along - x.value * 0.75, pull)
-      oy.value = withSpring(next < 0 ? 0 : Math.sin(angle) * along - y.value * 0.75, pull)
-      if (next === zone.value) return
-      zone.value = next
-      scheduleOnRN(Haptics.impactAsync, Haptics.ImpactFeedbackStyle[next < 0 ? 'Light' : 'Medium'])
-    },
-    onDeactivate: (e) => {
-      const flick = sector(e.velocityX, e.velocityY)
-      const fast = Math.hypot(e.velocityX, e.velocityY) > 800 && hover.value === flick && reach.value > 0.3
-      const i = zone.value >= 0 ? zone.value : fast ? flick : -1
-      if (i >= 0) scheduleOnRN(Haptics.impactAsync, Haptics.ImpactFeedbackStyle.Heavy)
-      if (i === 0 || i === 4 || i === 6) return fling(i)
-      if (i === 3) {
-        splash(i)
-        scheduleOnRN(unsubscribe.mutate, top)
-      }
-      hover.value = -1
-      zone.value = -1
-      x.value = withSpring(0, { ...bounce, velocity: e.velocityX })
-      y.value = withSpring(0, { ...bounce, velocity: e.velocityY })
-      ox.value = withSpring(0, bounce)
-      oy.value = withSpring(0, bounce)
-    },
-  })
-
-  const tap = useTapGesture({ enabled: !open, runOnJS: true, onActivate: () => setOpen(true) })
-  const gesture = useCompetingGestures(pan, tap)
-
-  const moving = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: x.value + ox.value },
-      { translateY: y.value + oy.value },
-      { rotate: `${(x.value + ox.value) / 18}deg` },
-      { scale: 1 - Math.min(Math.hypot(x.value, y.value) / width, 1) * 0.2 },
-    ],
-  }))
-
-  const under = useAnimatedStyle(() => ({ transform: [{ scale: 0.92 + reach.value * 0.08 }] }))
-
-  const paint = useAnimatedStyle(() => ({
-    backgroundColor: zones[hover.value]?.color ?? 'transparent',
-    opacity: reach.value * 0.5 + (zone.value < 0 ? 0 : 0.4),
-  }))
-
-  const burst = useAnimatedStyle(() => ({
-    backgroundColor: zones[flash.value]?.color ?? 'transparent',
-    opacity: glow.value,
-  }))
-
+  if (open) return <Reader email={email} stopped={stopped} onAct={act} onClose={() => setOpen(false)} />
   return (
-    <View style={styles.screen}>
-      <View style={[styles.stack, open && styles.wide]}>
-        {next && !open && (
-          <Animated.View style={[styles.layer, under]}>
-            <Card email={next} />
-          </Animated.View>
+    <>
+      <Stage
+        id={email.id}
+        head={head}
+        reach={email.unsubscribe && !stopped ? [...sorts, 'unsubscribe'] : sorts}
+        hold={['folder', 'unsubscribe']}
+        onSwipe={act}
+        onTap={() => setOpen(true)}
+      >
+        <Letter email={email} stopped={stopped} />
+      </Stage>
+      {last && last.id !== undone && (
+        <Undo
+          key={last.id}
+          swipe={last}
+          onUndo={() => {
+            setUndone(last.id)
+            undo.mutate(last.email)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function Letter({ email, stopped }: { email: Email; stopped: boolean }) {
+  const like = useTapGesture({
+    runOnJS: true,
+    onActivate: () => router.push({ pathname: '/cleanup/new', params: { from: email.from } }),
+  })
+  return (
+    <View style={styles.letter}>
+      <View style={styles.row}>
+        <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
+          {email.from}
+        </Text>
+        <Text style={styles.muted}>{day(email.date)}</Text>
+      </View>
+      <Text style={styles.subject} numberOfLines={3}>
+        {email.subject}
+      </Text>
+      <View style={styles.row}>
+        {stopped && (
+          <View style={[styles.chip, styles.stamp]}>
+            <Check size={12} color={colors.background} strokeWidth={3} />
+            <Text style={[styles.chiptext, styles.dark]}>unsubscribed</Text>
+          </View>
         )}
-        {zones.map((z, i) => z && <Blob key={z.action} index={i} hover={hover} zone={zone} reach={reach} />)}
-        {top && (
-          <GestureDetector gesture={gesture}>
-            <Animated.View key={top.id} layout={LinearTransition} style={[styles.layer, moving]}>
-              <Card
-                email={top}
-                open={open}
-                stamped={stamped}
-                onClose={() => setOpen(false)}
-                onUnsubscribe={() => unsubscribe.mutate(top)}
-              />
-              <Animated.View style={[styles.layer, styles.paint, paint]} pointerEvents="none">
-                {zones.map((z, i) => z && <Label key={z.action} index={i} hover={hover} zone={zone} />)}
-              </Animated.View>
-            </Animated.View>
+        {email.like > 1 && (
+          <GestureDetector gesture={like}>
+            <View style={styles.chip}>
+              <Text style={styles.chiptext}>{count(email.like)} like this</Text>
+              <ChevronRight size={14} color={colors.text} strokeWidth={2.6} />
+            </View>
           </GestureDetector>
         )}
-        {mail.isFetching && !top && <Text style={styles.muted}>loading</Text>}
-        {mail.isError && (
-          <Pressable onPress={() => mail.refetch()}>
-            <Text style={styles.muted}>couldn't load, tap to retry</Text>
-          </Pressable>
-        )}
-        {mail.isSuccess && !mail.isFetching && !top && <Text style={styles.muted}>inbox zero</Text>}
       </View>
-      <View style={styles.bar}>
-        {open
-          ? ([4, 6, 0] as const).map((i) => (
-              <Pressable key={i} style={[styles.button, { backgroundColor: zones[i].color }]} onPress={() => fling(i)}>
-                <Text style={styles.label}>{zones[i].action}</Text>
-              </Pressable>
-            ))
-          : ([4, 6, 0, 3] as const).map((i) => (
-              <Text key={i} style={[styles.hint, { color: zones[i].color }]}>
-                {zones[i].hint}
-              </Text>
-            ))}
-      </View>
-      <Animated.View style={[styles.layer, burst]} pointerEvents="none" />
+      <Body email={email} />
     </View>
   )
 }
 
-type ZoneProps = { index: number; hover: SharedValue<number>; zone: SharedValue<number> }
-
-function Blob({ index, hover, zone, reach }: ZoneProps & { reach: SharedValue<number> }) {
-  const { width } = useWindowDimensions()
-  const angle = (index * Math.PI) / 4
-  const style = useAnimatedStyle(() => ({
-    transform: [
-      {
-        scale: withSpring(
-          zone.value === index
-            ? 1.1
-            : hover.value === index
-              ? 0.25 + reach.value * 0.6
-              : hover.value < 0
-                ? 0.25
-                : 0.25 - reach.value * 0.25,
-          pull,
-        ),
-      },
-    ],
-  }))
+function Reader({
+  email,
+  stopped,
+  onAct,
+  onClose,
+}: {
+  email: Email
+  stopped: boolean
+  onAct: (action: Action) => void
+  onClose: () => void
+}) {
   return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        styles.blob,
-        {
-          width: width * 1.5,
-          margin: -width * 0.75,
-          left: `${50 + Math.round(Math.cos(angle)) * 50}%`,
-          top: `${50 + Math.round(Math.sin(angle)) * 50}%`,
-          backgroundColor: zones[index]!.color,
-        },
-        style,
-      ]}
-    />
+    <View style={[styles.screen, styles.reader]}>
+      <View style={styles.sheet}>
+        <View style={styles.row}>
+          <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
+            {email.from}
+          </Text>
+          {email.unsubscribe && !stopped && (
+            <Pressable style={styles.link} onPress={() => onAct('unsubscribe')}>
+              <Text style={[styles.linktext, styles.warn]}>unsubscribe</Text>
+            </Pressable>
+          )}
+          <Pressable style={styles.link} onPress={onClose}>
+            <Text style={styles.linktext}>close</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.subject}>{email.subject}</Text>
+        <Text style={[styles.muted, styles.when]}>
+          {day(email.date)} · {count(email.like)} from this sender
+        </Text>
+        <Body email={email} open />
+      </View>
+      <View style={styles.actions}>
+        {(['delete', 'archive', 'folder', 'keep'] as const).map((action) => {
+          const Icon = icons[action]
+          return (
+            <Pressable
+              key={action}
+              style={[styles.action, { backgroundColor: colors[action] }]}
+              onPress={() => onAct(action)}
+            >
+              <Icon size={20} color={colors.background} />
+              <Text style={[styles.chiptext, styles.dark]}>{action}</Text>
+            </Pressable>
+          )
+        })}
+      </View>
+    </View>
   )
 }
 
-function Label({ index, hover, zone }: ZoneProps) {
-  const style = useAnimatedStyle(() => ({
-    opacity: hover.value === index ? 1 : 0,
-    transform: [{ scale: withSpring(zone.value === index ? 1 : 0.7, pull) }],
-  }))
-  return <Animated.Text style={[styles.zone, style]}>{zones[index]!.action}</Animated.Text>
+function Body({ email, open }: { email: Email; open?: boolean }) {
+  return email.html ? (
+    <View style={styles.body} pointerEvents={open ? 'auto' : 'none'}>
+      <EmailView
+        html={email.html}
+        dom={{ scrollEnabled: false, onOpenWindow: (e) => Linking.openURL(e.nativeEvent.targetUrl) }}
+      />
+    </View>
+  ) : (
+    <ScrollView style={styles.body} contentContainerStyle={styles.plain} scrollEnabled={!!open}>
+      <Text style={styles.text}>{email.text}</Text>
+    </ScrollView>
+  )
 }
 
-type CardProps = { email: Email; open?: boolean; stamped?: boolean; onClose?: () => void; onUnsubscribe?: () => void }
-
-function Card({ email, open, stamped, onClose, onUnsubscribe }: CardProps) {
-  const { theme } = useUnistyles()
+function Undo({ swipe, onUndo }: { swipe: Swiped; onUndo: () => void }) {
+  const names = useQuery(folders).data
+  const [shown, setShown] = useState(true)
+  const Icon = icons[swipe.action]
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(false), 6000)
+    return () => clearTimeout(timer)
+  }, [])
+  if (!shown) return null
   return (
-    <View style={[styles.layer, styles.card]}>
-      <View style={styles.header}>
-        <Text style={[styles.muted, styles.from]} numberOfLines={1}>
-          {email.from}
-        </Text>
-        {open && email.unsubscribe && !stamped && (
-          <Pressable onPress={onUnsubscribe}>
-            <Text style={styles.muted}>unsubscribe</Text>
-          </Pressable>
-        )}
-        {open && (
-          <Pressable onPress={onClose}>
-            <Text style={styles.muted}>close</Text>
-          </Pressable>
-        )}
-      </View>
-      <Text style={styles.subject} numberOfLines={open ? undefined : 3}>
-        {email.subject}
+    <View style={styles.undo}>
+      <Icon size={18} color={colors.text} />
+      <Text style={[styles.undotext, styles.grow]} numberOfLines={1}>
+        {cap(past[swipe.action])}
+        {swipe.folders?.length
+          ? ` in ${swipe.folders.map((id) => path(names?.find((folder) => folder.id === id)?.name ?? '')).join(', ')}`
+          : ''}
       </Text>
-      {email.html ? (
-        <View style={styles.email} pointerEvents={open ? 'auto' : 'none'}>
-          <EmailView
-            html={email.html}
-            fade={open ? null : theme.colors.card}
-            dom={{ scrollEnabled: false, onOpenWindow: (e) => Linking.openURL(e.nativeEvent.targetUrl) }}
-          />
-        </View>
-      ) : (
-        <Text style={styles.body}>{email.text}</Text>
-      )}
-      {stamped && <Text style={styles.stamp}>unsubscribed</Text>}
+      <Pressable style={styles.link} onPress={onUndo}>
+        <Text style={[styles.undotext, styles.underline]}>undo</Text>
+      </Pressable>
     </View>
   )
 }
@@ -325,50 +214,62 @@ function Card({ email, open, stamped, onClose, onUnsubscribe }: CardProps) {
 const styles = StyleSheet.create((theme, rt) => ({
   screen: {
     flex: 1,
-    alignItems: 'center',
-    gap: theme.gap(4),
-    padding: theme.gap(4),
-    paddingTop: rt.insets.top + theme.gap(4),
-    paddingBottom: rt.insets.bottom + theme.gap(4),
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
     backgroundColor: theme.colors.background,
   },
-  blob: { position: 'absolute', aspectRatio: 1, borderRadius: 9999 },
-  paint: { justifyContent: 'center', alignItems: 'center', borderRadius: theme.gap(6) },
-  zone: { position: 'absolute', fontSize: 38, fontWeight: '900', textTransform: 'uppercase', color: '#ffffff' },
-  stamp: {
-    position: 'absolute',
-    top: theme.gap(20),
-    right: theme.gap(5),
-    padding: theme.gap(2),
-    borderWidth: 3,
-    borderRadius: theme.gap(2),
-    borderColor: '#ffb300',
-    color: '#ffb300',
-    fontSize: 22,
-    fontWeight: '900',
-    textTransform: 'uppercase',
-    transform: [{ rotate: '-12deg' }],
+  letter: { flex: 1, gap: 10, paddingTop: 20 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20 },
+  grow: { flex: 1 },
+  muted: { fontSize: 14, color: theme.colors.muted },
+  subject: { paddingHorizontal: 20, fontSize: 20, lineHeight: 26, fontWeight: '700', color: theme.colors.text },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    height: 28,
+    paddingLeft: 10,
+    paddingRight: 6,
+    borderRadius: 14,
+    backgroundColor: theme.colors.line,
   },
-  stack: { flex: 1, width: '100%', maxWidth: 480, justifyContent: 'center', alignItems: 'center' },
-  wide: { maxWidth: 800 },
-  layer: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 },
-  card: {
-    gap: theme.gap(2),
-    padding: theme.gap(5),
+  stamp: { gap: 4, paddingRight: 10, backgroundColor: theme.colors.unsubscribe },
+  chiptext: { fontSize: 12, fontWeight: '700', color: theme.colors.text },
+  dark: { fontWeight: '800', color: theme.colors.background },
+  body: { flex: 1, marginTop: 6, backgroundColor: '#ffffff' },
+  plain: { padding: 20 },
+  text: { fontSize: 15, lineHeight: 22, color: theme.colors.card },
+  reader: { paddingTop: rt.insets.top + 9, paddingHorizontal: 12, paddingBottom: rt.insets.bottom + 12 },
+  sheet: {
+    flex: 1,
     overflow: 'hidden',
-    borderRadius: theme.gap(6),
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.line,
+    borderRadius: 24,
     backgroundColor: theme.colors.card,
   },
-  header: { flexDirection: 'row', gap: theme.gap(4) },
-  from: { flex: 1 },
-  subject: { fontSize: 20, fontWeight: '700', color: theme.colors.text },
-  email: { flex: 1, marginHorizontal: -theme.gap(5), marginBottom: -theme.gap(5) },
-  body: { fontSize: 15, lineHeight: 22, color: theme.colors.text },
-  muted: { fontSize: 14, color: theme.colors.muted },
-  bar: { flexDirection: 'row', alignItems: 'center', gap: theme.gap(3) },
-  hint: { fontSize: 14, fontWeight: '700' },
-  button: { paddingVertical: theme.gap(2), paddingHorizontal: theme.gap(5), borderRadius: theme.gap(4) },
-  label: { fontSize: 15, fontWeight: '700', textTransform: 'uppercase', color: '#ffffff' },
+  link: { height: 44, justifyContent: 'center', paddingHorizontal: 10 },
+  linktext: { fontSize: 14, fontWeight: '700', color: theme.colors.text },
+  warn: { color: theme.colors.unsubscribe },
+  when: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 10, fontSize: 13 },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  action: { flex: 1, height: 64, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 18 },
+  undo: {
+    position: 'absolute',
+    bottom: 74,
+    left: 40,
+    right: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    height: 48,
+    paddingLeft: 14,
+    paddingRight: 4,
+    borderRadius: 16,
+    backgroundColor: theme.colors.background,
+    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.4)',
+  },
+  undotext: { fontSize: 15, fontWeight: '600', color: theme.colors.text },
+  underline: { fontWeight: '800', textDecorationLine: 'underline' },
 }))

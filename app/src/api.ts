@@ -1,0 +1,107 @@
+import { createAuthClient } from 'better-auth/react'
+import { expoClient } from '@better-auth/expo/client'
+import * as SecureStore from 'expo-secure-store'
+import * as Linking from 'expo-linking'
+import { Platform } from 'react-native'
+import { hc, parseResponse, type InferRequestType, type InferResponseType } from 'hono/client'
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
+import type { AppType } from '../../server/src/index.ts'
+import type { Rule } from '../../server/src/schema.ts'
+
+const url = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000'
+
+export const auth = createAuthClient({
+  baseURL: url,
+  plugins: [expoClient({ scheme: 'swipemail', storagePrefix: 'swipemail', storage: SecureStore })],
+})
+
+export const client = hc<AppType>(url, {
+  fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers)
+    if (Platform.OS !== 'web') headers.set('cookie', await auth.getCookie())
+    const response = await fetch(input, { ...init, headers, credentials: Platform.OS === 'web' ? 'include' : 'omit' })
+    if (!response.ok) throw new Error(`${response.status}`)
+    return response
+  },
+})
+
+export type { Rule }
+export type Mail = InferResponseType<typeof client.mail.$get, 200>
+export type Email = Mail['emails'][number]
+export type Action = InferRequestType<(typeof client.mail)[':id'][':action']['$post']>['param']['action']
+export type Folder = InferResponseType<typeof client.folders.$get, 200>[number]
+export type Progress = InferResponseType<typeof client.progress.$get, 200>
+export type Cleanups = InferResponseType<typeof client.cleanups.$get, 200>
+export type Sweep = InferRequestType<typeof client.cleanups.$post>['json']
+export type Swiped = { email: Email; action: Action; folders?: string[] }
+
+export const mail = queryOptions({ queryKey: ['mail'], queryFn: () => parseResponse(client.mail.$get()) })
+export const folders = queryOptions({ queryKey: ['folders'], queryFn: () => parseResponse(client.folders.$get()) })
+export const cleanups = queryOptions({ queryKey: ['cleanups'], queryFn: () => parseResponse(client.cleanups.$get()) })
+export const progress = queryOptions({ queryKey: ['progress'], queryFn: () => parseResponse(client.progress.$get()) })
+
+export const group = (by: { rule?: Rule; cleanup?: number; folder?: string }) =>
+  infiniteQueryOptions({
+    queryKey: ['group', by],
+    queryFn: ({ pageParam }) =>
+      parseResponse(
+        client.group.$get({
+          query: {
+            rule: by.rule && JSON.stringify(by.rule),
+            cleanup: by.cleanup?.toString(),
+            folder: by.folder,
+            offset: `${pageParam}`,
+          },
+        }),
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.emails.length < 20 ? undefined : pages.length * 20),
+  })
+
+export const shift = (cache: QueryClient, email: Email, by: 1 | -1) =>
+  cache.setQueryData(mail.queryKey, (data) =>
+    data
+      ? {
+          emails: by > 0 ? data.emails.filter((e) => e.id !== email.id) : [email, ...data.emails],
+          left: data.left - by,
+          cards: data.cards + by,
+        }
+      : data,
+  )
+
+export function useSwipe() {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationKey: ['swipe'],
+    mutationFn: ({ email, action, folders = [] }: Swiped) =>
+      parseResponse(client.mail[':id'][':action'].$post({ param: { id: email.id, action }, json: { folders } })),
+    onMutate: ({ email, action }) => action !== 'unsubscribe' && shift(cache, email, 1),
+    onError: (_, { email, action }) => action !== 'unsubscribe' && shift(cache, email, -1),
+    onSuccess: ({ open }) => open && Linking.openURL(open),
+    onSettled: () =>
+      cache.isMutating() === 1 && !cache.getQueryData(mail.queryKey)?.emails.length && cache.invalidateQueries(),
+    retry: 2,
+  })
+}
+
+export function useSweep() {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: (json: Sweep) => parseResponse(client.cleanups.$post({ json })),
+    onMutate: ({ rule }) => {
+      cache.setQueryData(mail.queryKey, (data) => data && { ...data, emails: [] })
+      cache.setQueryData(
+        cleanups.queryKey,
+        (data) => data && { ...data, suggested: data.suggested.filter((s) => s.from !== rule.from) },
+      )
+    },
+    onSuccess: ({ open }) => open && Linking.openURL(open),
+    onSettled: () => cache.invalidateQueries(),
+  })
+}
