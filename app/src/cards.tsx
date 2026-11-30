@@ -10,46 +10,42 @@ import {
   ArrowRight,
   ArrowUp,
   Check,
-  ChevronRight,
   Folder,
   Layers,
   MailOpen,
   Undo2,
   WifiOff,
 } from 'lucide-react-native'
-import { folders, group, progress, useSweep, type Cleanups } from './api'
+import { folders, group, progress, useSweep, type Cleanups, type Sweep } from './api'
 import { Header, sorts, Stage, type Head } from './stage'
-import { Button, cap, Chips, Choice, count, evidence, Mail, path, Quad, Stats, verb } from './ui'
+import { Button, cap, Chips, Choice, count, evidence, Quad, Sample, Stats, verb, where } from './ui'
 import { colors } from './theme'
+
+const arrows = { delete: ArrowLeft, keep: ArrowRight, archive: ArrowUp, folder: ArrowDown, unsubscribe: ArrowDownLeft }
 
 const lessons = [
   {
     action: 'delete',
-    icon: ArrowLeft,
     title: 'Swipe left to delete',
     text: "It goes to Gmail's trash and stays there for 30 days.",
   },
   {
     action: 'keep',
-    icon: ArrowRight,
     title: 'Swipe right to keep',
     text: "It stays in your inbox and won't come up again.",
   },
   {
     action: 'archive',
-    icon: ArrowUp,
     title: 'Swipe up to archive',
     text: 'It leaves your inbox but stays in Gmail, under All Mail.',
   },
   {
     action: 'folder',
-    icon: ArrowDown,
     title: 'Swipe down to file it',
     text: 'It moves into a folder. Your folders are your Gmail labels.',
   },
   {
     action: 'unsubscribe',
-    icon: ArrowDownLeft,
     title: 'Swipe to the corner to unsubscribe',
     text: 'The sender is asked to stop emailing you. The corner is faded when an email has no unsubscribe link.',
   },
@@ -80,7 +76,8 @@ export function Intro({ left, onStart, onSkip }: { left: number; onStart: () => 
 }
 
 export function Lesson({ step, left, onDone }: { step: number; left: number; onDone: () => void }) {
-  const { action, icon: Icon, title, text } = lessons[step - 1]
+  const { action, title, text } = lessons[step - 1]
+  const Icon = arrows[action]
   return (
     <Stage
       id={action}
@@ -125,18 +122,16 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
   const sample = useInfiniteQuery(group({ rule })).data?.pages[0].emails.slice(0, 3)
   const filing = bulk.action === 'folder'
   const [extra, setExtra] = useState(filing)
+  const job = (action: Sweep['action']): Sweep => ({
+    action,
+    rule,
+    folders: action === 'folder' ? bulk.folders : [],
+    unsubscribe: !filing && extra,
+    future: filing && action === 'folder' && extra,
+  })
   const pick = () =>
-    router.push({ pathname: '/pick', params: { rule: JSON.stringify(rule), count: bulk.count, future: `${extra}` } })
-  const run = (action: (typeof sorts)[number]) =>
-    action === 'folder' && !filing
-      ? pick()
-      : sweep.mutate({
-          action,
-          rule,
-          folders: action === 'folder' ? bulk.folders : [],
-          unsubscribe: !filing && extra,
-          future: action === 'folder' && extra,
-        })
+    router.push({ pathname: '/pick', params: { run: JSON.stringify(job('folder')), count: bulk.count } })
+  const run = (action: Sweep['action']) => (action === 'folder' && !filing ? pick() : sweep.mutate(job(action)))
   return (
     <Stage id={bulk.from} head={head} lit={bulk.action} reach={sorts} hold={filing ? [] : ['folder']} all onSwipe={run}>
       <View style={[styles.band, { backgroundColor: colors[bulk.action] }]}>
@@ -152,28 +147,19 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
         </View>
         {filing && (
           <Pressable style={styles.target} onPress={pick}>
-            <Folder size={20} color={colors.text} />
+            <Folder size={20} color={colors.folder} />
             <Text style={styles.targettext} numberOfLines={1}>
-              in {bulk.folders.map((id) => path(names?.find((folder) => folder.id === id)?.name ?? '')).join(', ')}
+              in {where(bulk.folders, names)}
             </Text>
             <Text style={styles.muted}>change</Text>
           </Pressable>
         )}
         <Text style={styles.evidence}>{evidence(bulk)}</Text>
-        <View style={styles.sample}>
-          {sample?.map((email) => (
-            <Mail key={email.id} email={email} />
-          ))}
-          <Pressable
-            style={styles.all}
-            onPress={() =>
-              router.push({ pathname: '/group', params: { rule: JSON.stringify(rule), action: bulk.action } })
-            }
-          >
-            <Text style={styles.alltext}>see all {count(bulk.count)}</Text>
-            <ChevronRight size={16} color={colors.text} />
-          </Pressable>
-        </View>
+        <Sample
+          emails={sample}
+          total={bulk.count}
+          onAll={() => router.push({ pathname: '/group', params: { run: JSON.stringify(job(bulk.action)) } })}
+        />
         <View style={styles.grow} />
         {(filing || bulk.unsubscribe) && (
           <Choice
@@ -188,7 +174,12 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
             <Button label="later" outline onPress={() => sweep.mutate({ action: bulk.action, rule, later: true })} />
           </View>
           <View style={styles.wide}>
-            <Button label={`${verb(bulk.action)} all`} color={colors[bulk.action]} onPress={() => run(bulk.action)} />
+            <Button
+              label={`${verb(bulk.action)} all`}
+              color={colors[bulk.action]}
+              icon={arrows[bulk.action]}
+              onPress={() => run(bulk.action)}
+            />
           </View>
         </View>
       </View>
@@ -305,9 +296,6 @@ const styles = StyleSheet.create((theme, rt) => ({
   },
   targettext: { flex: 1, fontSize: 15, fontWeight: '600', color: theme.colors.text },
   evidence: { marginTop: 10, fontSize: 15, lineHeight: 22, color: theme.colors.soft },
-  sample: { marginTop: 12, borderTopWidth: 1, borderTopColor: theme.colors.line },
-  all: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 },
-  alltext: { fontSize: 14, fontWeight: '700', color: theme.colors.text },
   buttons: { flexDirection: 'row', gap: 8, marginTop: 4 },
   logo: { width: 132, height: 132, overflow: 'hidden', borderRadius: 34 },
   done: {

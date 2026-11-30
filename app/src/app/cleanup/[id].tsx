@@ -1,0 +1,63 @@
+import { Text, View } from 'react-native'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { StyleSheet } from 'react-native-unistyles'
+import { cleanups, client, folders, group } from '../../api'
+import { Button, cap, Chips, count, past, Sample, Screen, Title, where } from '../../ui'
+import { colors } from '../../theme'
+
+export default function Done() {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const cache = useQueryClient()
+  const names = useQuery(folders).data
+  const done = useQuery(cleanups).data?.done.find((row) => row.id === +id)
+  const emails = useInfiniteQuery(group({ cleanup: +id })).data?.pages[0].emails.slice(0, 4)
+  const restore = useMutation({
+    mutationFn: () => client.cleanups[':id'].$delete({ param: { id } }),
+    onSuccess: () => {
+      cache.invalidateQueries()
+      router.back()
+    },
+  })
+  if (!done) return null
+  const ran = new Date(done.ranAt!)
+  return (
+    <Screen back="cleanups">
+      <View style={styles.head}>
+        <View style={[styles.dot, { backgroundColor: colors[done.action] }]} />
+        <View style={styles.grow}>
+          <Title>
+            {cap(past[done.action])} {count(done.count)} emails
+            {done.folders.length > 0 && ` in ${where(done.folders, names)}`}
+          </Title>
+        </View>
+      </View>
+      <Text style={styles.when}>
+        {ran.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.
+        {done.action === 'delete' &&
+          ` In Gmail's trash until ${new Date(ran.getTime() + 30 * 86400000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.`}
+      </Text>
+      <Chips rule={done.rule} />
+      <Sample
+        emails={emails}
+        total={done.count}
+        onAll={() => router.push({ pathname: '/group', params: { cleanup: id } })}
+      />
+      {done.action !== 'keep' && (
+        <Button
+          label="put them back in my inbox"
+          outline
+          disabled={restore.isPending}
+          onPress={() => restore.mutate()}
+        />
+      )}
+    </Screen>
+  )
+}
+
+const styles = StyleSheet.create((theme) => ({
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  dot: { width: 18, height: 18, borderRadius: 5 },
+  grow: { flex: 1 },
+  when: { marginTop: 4, marginBottom: 14, fontSize: 14, lineHeight: 20, color: theme.colors.muted },
+}))

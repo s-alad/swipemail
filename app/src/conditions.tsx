@@ -62,10 +62,17 @@ export function Conditions({
 }
 
 const styles = StyleSheet.create((theme) => ({
-  group: { paddingHorizontal: 14, borderRadius: 16, backgroundColor: theme.colors.card },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 48 },
+  group: { gap: 1, overflow: 'hidden', borderRadius: 16, backgroundColor: theme.colors.line },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 48,
+    paddingHorizontal: 14,
+    backgroundColor: theme.colors.card,
+  },
   name: { width: 84, fontSize: 14, color: theme.colors.soft },
-  grow: { flex: 1 },
+  grow: { flex: 1, minWidth: 0 },
   value: {
     alignSelf: 'center',
     paddingVertical: 5,

@@ -10,7 +10,7 @@ import { cleanups, client, folders, mail, shift, useSwipe, type Action, type Ema
 import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Tips } from './cards'
 import { icons, sorts, Stage, type Head } from './stage'
 import EmailView from './email-view'
-import { cap, count, day, past, path } from './ui'
+import { cap, count, day, past, where } from './ui'
 import { colors } from './theme'
 
 export function Deck() {
@@ -197,12 +197,10 @@ function Undo({ swipe, onUndo }: { swipe: Swiped; onUndo: () => void }) {
   if (!shown) return null
   return (
     <View style={styles.undo}>
-      <Icon size={18} color={colors.text} />
+      <Icon size={18} color={colors[swipe.action]} />
       <Text style={[styles.undotext, styles.grow]} numberOfLines={1}>
         {cap(past[swipe.action])}
-        {swipe.folders?.length
-          ? ` in ${swipe.folders.map((id) => path(names?.find((folder) => folder.id === id)?.name ?? '')).join(', ')}`
-          : ''}
+        {swipe.folders?.length ? ` in ${where(swipe.folders, names)}` : ''}
       </Text>
       <Pressable style={styles.link} onPress={onUndo}>
         <Text style={[styles.undotext, styles.underline]}>undo</Text>

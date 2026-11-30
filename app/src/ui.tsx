@@ -37,6 +37,14 @@ export const conditions = (rule: Rule) =>
     rule.older && ['older than', ages[rule.older]],
   ].filter((pair) => !!pair)
 
+export const where = (ids: string[], folders: Folder[] = []) =>
+  ids.map((id) => path(folders.find((folder) => folder.id === id)?.name ?? '')).join(', ')
+
+export const phrase = (rule: Rule) =>
+  conditions(rule)
+    .map((pair) => pair.join(' '))
+    .join(', ')
+
 export const verb = (action: Action) => (action === 'folder' ? 'file' : action)
 
 export const past = {
@@ -104,7 +112,7 @@ export function Button({
       onPress={onPress}
     >
       {Icon && <Icon size={18} color={ink} />}
-      <Text style={[styles.label, { color: ink }]}>{label}</Text>
+      <Text style={[styles.label, outline && styles.light, { color: ink }]}>{label}</Text>
     </Pressable>
   )
 }
@@ -131,7 +139,7 @@ export function Tabs<T extends string>({
           onPress={() => onChange(option)}
         >
           <Text style={[styles.tabtext, option === value && styles.dark]}>{option}</Text>
-          {!!badges?.[option] && <Badge>{badges[option]}</Badge>}
+          {!!badges?.[option] && <Badge dark={option === value}>{badges[option]}</Badge>}
         </Pressable>
       ))}
     </View>
@@ -146,20 +154,16 @@ export const Chips = ({ rule }: { rule: Rule }) => (
   <View style={styles.chips}>
     {conditions(rule).map(([name, value]) => (
       <Text key={name} style={styles.chip}>
-        <Text style={styles.chipname}>{name} </Text>
+        <Text style={styles.muted}>{name} </Text>
         {value}
       </Text>
     ))}
   </View>
 )
 
-export function Mail({
-  email,
-  wide,
-}: {
-  email: { from: string; subject: string; date: string; snippet: string }
-  wide?: boolean
-}) {
+type Row = { id: string; from: string; subject: string; date: string; snippet: string }
+
+export function Mail({ email, wide }: { email: Row; wide?: boolean }) {
   return (
     <View style={styles.mail}>
       <View style={styles.mailtop}>
@@ -181,6 +185,18 @@ export function Mail({
     </View>
   )
 }
+
+export const Sample = ({ emails, total, onAll }: { emails?: Row[]; total: number; onAll: () => void }) => (
+  <View style={styles.sample}>
+    {emails?.map((email) => (
+      <Mail key={email.id} email={email} />
+    ))}
+    <Pressable style={styles.all} onPress={onAll}>
+      <Text style={styles.alltext}>see all {count(total)}</Text>
+      <ChevronRight size={16} color={colors.text} />
+    </Pressable>
+  </View>
+)
 
 export const Tick = ({ on, color = colors.folder }: { on: boolean; color?: string }) => (
   <View style={[styles.tick, on && { borderColor: color, backgroundColor: color }]}>
@@ -205,11 +221,21 @@ export const Choice = ({
   </Pressable>
 )
 
-export const Stat = ({ color, label, value }: { color: string; label: string; value: number }) => (
+export const Stat = ({
+  color,
+  label,
+  value,
+  muted,
+}: {
+  color: string
+  label: string
+  value: number
+  muted?: boolean
+}) => (
   <View style={styles.stat}>
     <View style={[styles.dot, { backgroundColor: color }]} />
-    <Text style={styles.statname}>{label}</Text>
-    <Text style={styles.statvalue}>{count(value)}</Text>
+    <Text style={[styles.statname, muted && styles.muted]}>{label}</Text>
+    <Text style={[styles.statvalue, muted && styles.muted]}>{count(value)}</Text>
   </View>
 )
 
@@ -283,6 +309,7 @@ export function FolderRow({
   depth = 0,
   open,
   icon: Icon = FolderIcon,
+  color = colors.folder,
   right,
   onToggle,
   onPress,
@@ -291,6 +318,7 @@ export function FolderRow({
   depth?: number
   open?: boolean
   icon?: LucideIcon
+  color?: string
   right?: ReactNode
   onToggle?: () => void
   onPress?: () => void
@@ -303,7 +331,7 @@ export function FolderRow({
           (open ? <ChevronDown size={16} color={colors.muted} /> : <ChevronRight size={16} color={colors.muted} />)}
       </Pressable>
       <Pressable style={styles.entry} disabled={!onPress} onPress={onPress}>
-        <Icon size={20} color={colors.text} />
+        <Icon size={20} color={color} />
         <Text style={styles.name} numberOfLines={1}>
           <Text style={styles.parents}>{parts.slice(0, -1).map((part) => `${part} / `)}</Text>
           {parts.at(-1)}
@@ -379,12 +407,13 @@ const styles = StyleSheet.create((theme, rt) => ({
     justifyContent: 'center',
     gap: 8,
     height: 56,
-    paddingHorizontal: 16,
+    paddingHorizontal: 8,
     borderRadius: 18,
   },
   outline: { borderWidth: 1, borderColor: theme.colors.edge },
   off: { opacity: 0.4 },
   label: { fontSize: 17, fontWeight: '800' },
+  light: { fontSize: 15, fontWeight: '700' },
   tabs: {
     flexDirection: 'row',
     gap: 4,
@@ -422,12 +451,15 @@ const styles = StyleSheet.create((theme, rt) => ({
     lineHeight: 18,
     fontWeight: '600',
   },
-  chipname: { color: theme.colors.muted },
+  muted: { color: theme.colors.muted },
   mail: { gap: 2, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: theme.colors.line },
   mailtop: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   subject: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '600', color: theme.colors.text },
   sender: { flexShrink: 1, fontSize: 13, lineHeight: 18, color: theme.colors.muted },
-  date: { fontSize: 13, lineHeight: 20, color: theme.colors.muted },
+  date: { flexShrink: 0, fontSize: 13, lineHeight: 20, color: theme.colors.muted },
+  sample: { marginVertical: 14, borderTopWidth: 1, borderTopColor: theme.colors.line },
+  all: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 },
+  alltext: { fontSize: 14, fontWeight: '700', color: theme.colors.text },
   tick: {
     width: 22,
     height: 22,
@@ -454,7 +486,7 @@ const styles = StyleSheet.create((theme, rt) => ({
     borderRadius: 14,
     backgroundColor: theme.colors.card,
   },
-  input: { flex: 1, padding: 0, fontSize: 16, color: theme.colors.text },
+  input: { flex: 1, minWidth: 0, padding: 0, fontSize: 16, color: theme.colors.text },
   new: {
     flexDirection: 'row',
     alignItems: 'center',

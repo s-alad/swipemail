@@ -12,7 +12,7 @@ export default function EmailView({ html }: { html: string; dom?: DOMProps }) {
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       const scale = entry.contentRect.width / width
-      setSize({ scale, height: entry.contentRect.height / scale })
+      if (scale) setSize({ scale, height: entry.contentRect.height / scale })
     })
     observer.observe(box.current!)
     return () => observer.disconnect()

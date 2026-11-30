@@ -41,7 +41,11 @@ export type Cleanups = InferResponseType<typeof client.cleanups.$get, 200>
 export type Sweep = InferRequestType<typeof client.cleanups.$post>['json']
 export type Swiped = { email: Email; action: Action; folders?: string[] }
 
-export const mail = queryOptions({ queryKey: ['mail'], queryFn: () => parseResponse(client.mail.$get()) })
+export const mail = queryOptions({
+  queryKey: ['mail'],
+  queryFn: () => parseResponse(client.mail.$get()),
+  staleTime: Infinity,
+})
 export const folders = queryOptions({ queryKey: ['folders'], queryFn: () => parseResponse(client.folders.$get()) })
 export const cleanups = queryOptions({ queryKey: ['cleanups'], queryFn: () => parseResponse(client.cleanups.$get()) })
 export const progress = queryOptions({ queryKey: ['progress'], queryFn: () => parseResponse(client.progress.$get()) })
