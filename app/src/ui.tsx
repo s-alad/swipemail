@@ -1,21 +1,16 @@
 import { Fragment, useState, type ReactNode } from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, PixelRatio, Pressable, Text, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { StyleSheet } from 'react-native-unistyles'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder as FolderIcon, Plus, Search } from 'lucide-react-native'
 import type { LucideIcon } from 'lucide-react-native'
-import type { Action, Cleanups, Folder, Progress, Rule } from './api'
+import type { Action, Cleanups, Folder, Progress, Row, Rule } from './api'
 import { colors } from './theme'
 
 export const count = (n: number) => n.toLocaleString('en-US')
 
 export const day = (date: string) =>
-  new Date(date).toLocaleDateString(
-    'en-US',
-    new Date(date).getFullYear() === new Date().getFullYear()
-      ? { month: 'short', day: 'numeric' }
-      : { month: 'short', year: 'numeric' },
-  )
+  new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
 export const path = (name: string) => name.split('/').join(' / ')
 
@@ -66,7 +61,7 @@ export function Screen({
   onBack = router.back,
   children,
 }: {
-  back: string
+  back?: string
   right?: ReactNode
   onBack?: () => void
   children: ReactNode
@@ -87,6 +82,8 @@ export function Screen({
   )
 }
 
+export const Loading = () => <ActivityIndicator style={styles.loading} size="large" color={colors.text} />
+
 export const Title = ({ children }: { children: ReactNode }) => <Text style={styles.title}>{children}</Text>
 
 export function Button({
@@ -95,6 +92,7 @@ export function Button({
   outline,
   icon: Icon,
   disabled,
+  busy,
   onPress,
 }: {
   label: string
@@ -102,16 +100,17 @@ export function Button({
   outline?: boolean
   icon?: LucideIcon
   disabled?: boolean
+  busy?: boolean
   onPress: () => void
 }) {
   const ink = outline ? color : colors.background
   return (
     <Pressable
       style={[styles.button, outline ? styles.outline : { backgroundColor: color }, disabled && styles.off]}
-      disabled={disabled}
+      disabled={disabled || busy}
       onPress={onPress}
     >
-      {Icon && <Icon size={18} color={ink} />}
+      {busy ? <ActivityIndicator color={ink} /> : Icon && <Icon size={18} color={ink} />}
       <Text style={[styles.label, outline && styles.light, { color: ink }]}>{label}</Text>
     </Pressable>
   )
@@ -161,11 +160,22 @@ export const Chips = ({ rule }: { rule: Rule }) => (
   </View>
 )
 
-type Row = { id: string; from: string; subject: string; date: string; snippet: string }
+export const tall = 27 + 58 * PixelRatio.getFontScale()
 
-export function Mail({ email, wide }: { email: Row; wide?: boolean }) {
+export function Mail({ email, wide }: { email?: Row; wide?: boolean }) {
+  if (!email)
+    return (
+      <View style={[styles.mail, styles.ghost]}>
+        <View style={[styles.bone, styles.short]} />
+        <View style={styles.bone} />
+      </View>
+    )
   return (
-    <View style={styles.mail}>
+    <Pressable
+      style={styles.mail}
+      disabled={!wide}
+      onPress={() => router.push({ pathname: '/email', params: { id: email.id } })}
+    >
       <View style={styles.mailtop}>
         <Text style={wide ? styles.sender : styles.subject} numberOfLines={1}>
           {wide ? email.from : email.subject}
@@ -182,7 +192,7 @@ export function Mail({ email, wide }: { email: Row; wide?: boolean }) {
           {email.snippet}
         </Text>
       )}
-    </View>
+    </Pressable>
   )
 }
 
@@ -381,6 +391,7 @@ const styles = StyleSheet.create((theme, rt) => ({
   bar: { flexDirection: 'row', alignItems: 'center', height: 44 },
   back: { width: 44, height: 44, marginLeft: -14, alignItems: 'center', justifyContent: 'center' },
   where: { flex: 1, fontSize: 14, color: theme.colors.muted },
+  loading: { flex: 1 },
   title: { fontSize: 26, lineHeight: 32, fontWeight: '800', letterSpacing: -0.26, color: theme.colors.text },
   button: {
     flexDirection: 'row',
@@ -427,6 +438,9 @@ const styles = StyleSheet.create((theme, rt) => ({
   },
   muted: { color: theme.colors.muted },
   mail: { gap: 2, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: theme.colors.line },
+  ghost: { height: tall, justifyContent: 'center', gap: 12 },
+  bone: { height: 10, borderRadius: 5, backgroundColor: theme.colors.line },
+  short: { width: '45%' },
   mailtop: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   subject: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '600', color: theme.colors.text },
   sender: { flexShrink: 1, fontSize: 13, lineHeight: 18, color: theme.colors.muted },

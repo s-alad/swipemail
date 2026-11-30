@@ -5,7 +5,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { group, useSweep, type Rule } from '../../api'
 import { Conditions } from '../../conditions'
-import { Button, clean, conditions, count, Sample, Screen, Tabs, Title } from '../../ui'
+import { Button, clean, conditions, count, Sample, Screen, Tabs } from '../../ui'
 import { colors } from '../../theme'
 
 export default function New() {
@@ -17,9 +17,8 @@ export default function New() {
   const rule = clean(draft)
   const page = useInfiniteQuery({ ...group({ rule }), enabled: conditions(rule).length > 0 }).data?.pages[0]
   return (
-    <Screen back="cleanups">
+    <Screen>
       <ScrollView keyboardShouldPersistTaps="handled">
-        <Title>New cleanup</Title>
         <View style={styles.rule}>
           <Tabs options={['delete', 'archive', 'file']} value={tab} color={colors[action]} onChange={setTab} />
           <Conditions rule={draft} keys={['from', 'subject', 'older']} add="add a condition" onChange={setDraft} />
@@ -35,6 +34,7 @@ export default function New() {
           label={page ? `${tab} ${count(page.count)}` : tab}
           color={colors[action]}
           disabled={!page?.count}
+          busy={conditions(rule).length > 0 && !page}
           onPress={() => {
             if (action === 'folder')
               return router.push({

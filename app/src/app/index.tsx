@@ -3,11 +3,11 @@ import { StyleSheet } from 'react-native-unistyles'
 import * as Linking from 'expo-linking'
 import { auth } from '../api'
 import { Deck } from '../deck'
-import { Button, Quad } from '../ui'
+import { Button, Loading, Quad } from '../ui'
 
 export default function Index() {
   const { data, isPending } = auth.useSession()
-  if (isPending) return <View style={styles.screen} />
+  if (isPending) return <Loading />
   if (data) return <Deck />
   return (
     <View style={styles.screen}>

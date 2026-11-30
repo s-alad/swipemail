@@ -107,7 +107,8 @@ export default function New() {
         <Button
           label={old ? 'save' : email || run ? 'create and file' : 'create'}
           color={colors.folder}
-          disabled={create.isPending || parts.includes('')}
+          disabled={parts.includes('')}
+          busy={create.isPending}
           onPress={() => create.mutate()}
         />
       </View>

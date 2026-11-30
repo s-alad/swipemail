@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { router } from 'expo-router'
 import * as Haptics from 'expo-haptics'
 import { useQuery } from '@tanstack/react-query'
@@ -7,6 +7,7 @@ import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } f
 import Animated, {
   Easing,
   FadeIn,
+  FadeOut,
   type SharedValue,
   useAnimatedStyle,
   useDerivedValue,
@@ -40,7 +41,7 @@ const word = (action: Action, all?: boolean, words?: Words) =>
 
 export const sorts = ['keep', 'delete', 'archive', 'folder'] as const
 
-export type Head = { left: number; note?: string; part?: number; bare?: boolean }
+export type Head = { left: number; note?: string; part?: number; bare?: boolean; status?: ReactNode }
 
 type Props<T extends Action> = {
   head: Head
@@ -188,7 +189,42 @@ function Mark({
   )
 }
 
-export function Header({ left, note, part = 0, bare, dark }: Head & { dark?: boolean }) {
+export function Status({
+  action,
+  text,
+  busy,
+  onUndo,
+}: {
+  action: Action
+  text: string
+  busy?: boolean
+  onUndo?: () => void
+}) {
+  const Icon = icons[action]
+  return (
+    <Animated.View
+      entering={FadeIn.duration(160)}
+      exiting={FadeOut.duration(300)}
+      style={[styles.status, { backgroundColor: colors[action] }]}
+    >
+      {busy ? (
+        <ActivityIndicator size="small" color={colors.background} />
+      ) : (
+        <Icon size={16} color={colors.background} strokeWidth={2.4} />
+      )}
+      <Text style={styles.statustext} numberOfLines={1}>
+        {text}
+      </Text>
+      {onUndo && (
+        <Pressable hitSlop={12} onPress={onUndo}>
+          <Text style={styles.undo}>undo</Text>
+        </Pressable>
+      )}
+    </Animated.View>
+  )
+}
+
+export function Header({ left, note, part = 0, bare, dark, status }: Head & { dark?: boolean }) {
   const waiting = useQuery(cleanups).data?.suggested.length
   const ink = { color: dark ? colors.background : colors.text }
   return (
@@ -219,6 +255,7 @@ export function Header({ left, note, part = 0, bare, dark }: Head & { dark?: boo
           </View>
         </View>
       )}
+      {!dark && status}
     </View>
   )
 }
@@ -242,6 +279,20 @@ const styles = StyleSheet.create((theme, rt) => ({
   waiting: { position: 'absolute', top: -5, right: -5 },
   round: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   note: { fontSize: 13, fontWeight: '700' },
+  status: {
+    position: 'absolute',
+    top: 52,
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 30,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+  },
+  statustext: { flex: 1, fontSize: 13, fontWeight: '800', color: theme.colors.background },
+  undo: { fontSize: 13, fontWeight: '800', textDecorationLine: 'underline', color: theme.colors.background },
   track: { flex: 1, height: 6, overflow: 'hidden', borderRadius: 3, backgroundColor: theme.colors.line },
   stage: { flex: 1, overflow: 'hidden' },
   corner: {

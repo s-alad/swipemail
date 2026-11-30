@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as Linking from 'expo-linking'
@@ -6,11 +6,22 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from '@tansta
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler'
 import { StyleSheet } from 'react-native-unistyles'
 import { Check, ChevronRight } from 'lucide-react-native'
-import { cleanups, client, folders, mail, shift, useSwipe, type Action, type Email, type Swiped } from './api'
+import {
+  cleanups,
+  client,
+  folders,
+  mail,
+  shift,
+  useSwipe,
+  type Action,
+  type Email,
+  type Sweep,
+  type Swiped,
+} from './api'
 import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Splitting, Tips } from './cards'
-import { icons, sorts, Stage, type Head } from './stage'
+import { Header, icons, sorts, Stage, Status, type Head } from './stage'
 import EmailView from './email-view'
-import { cap, count, day, past, where } from './ui'
+import { cap, count, day, Loading, past, where } from './ui'
 import { colors } from './theme'
 
 export function Deck() {
@@ -18,15 +29,24 @@ export function Deck() {
   const inbox = useQuery(mail)
   const { suggested, split } = useQuery(cleanups).data ?? {}
   const bulk = suggested?.find((s) => s.sure && !s.later)
+  const [busy] = useMutationState({
+    filters: { mutationKey: ['sweep'], status: 'pending' },
+    select: (mutation) => mutation.state.variables as Sweep,
+  }).filter((job) => !job.later)
   const [later, setLater] = useState<string>()
   const [step, setStep] = useState<number>()
   const [rested, setRested] = useState(0)
 
   if (inbox.isError) return <Offline onRetry={() => inbox.refetch()} />
-  if (!inbox.data) return <View style={styles.screen} />
+  if (!inbox.data) return <Loading />
   const { emails, left, cards } = inbox.data
   const at = step ?? (intro || !cards ? 0 : 7)
-  const head = { left, note: `${cards % 100} of 100`, part: (cards % 100) / 100 }
+  const head = {
+    left,
+    note: `${cards % 100} of 100`,
+    part: (cards % 100) / 100,
+    status: busy && <Status action={busy.action} text="Cleaning up…" busy />,
+  }
   if (at === 0) return <Intro left={left} onStart={() => setStep(1)} onSkip={() => setStep(7)} />
   if (at < 6) return <Lesson step={at} left={left} onDone={() => setStep(at + 1)} />
   if (at === 6) return <Tips head={head} onDone={() => setStep(7)} />
@@ -36,7 +56,13 @@ export function Deck() {
   if (split && split.folder !== later)
     return <Splitting key={split.folder} split={split} head={head} onLater={() => setLater(split.folder)} />
   if (emails.length) return <Sorting email={emails[0]} head={head} />
-  return left > 0 ? <View style={styles.screen} /> : <CaughtUp />
+  if (!left) return <CaughtUp />
+  return (
+    <View style={styles.screen}>
+      <Header {...head} />
+      <Loading />
+    </View>
+  )
 }
 
 function Sorting({ email, head }: { email: Email; head: Head }) {
@@ -47,13 +73,22 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
     onSuccess: (_, email) => shift(cache, email, -1),
   })
   const swipes = useMutationState({
-    filters: { mutationKey: ['swipe'], status: 'success' },
-    select: (mutation) => ({ id: mutation.mutationId, ...(mutation.state.variables as Swiped) }),
+    filters: { mutationKey: ['swipe'], predicate: (mutation) => mutation.state.status !== 'error' },
+    select: (mutation) => ({
+      id: mutation.mutationId,
+      done: mutation.state.status === 'success',
+      ...(mutation.state.variables as Swiped),
+    }),
   })
   const [undone, setUndone] = useState(0)
   const [open, setOpen] = useState(false)
-  const stopped = swipes.some((s) => s.action === 'unsubscribe' && s.email.id === email.id)
-  const last = swipes.findLast((s) => s.action !== 'unsubscribe')
+  const last = swipes.at(-1)
+  const stamp = swipes.some((s) => s.action === 'unsubscribe' && s.email.id === email.id) && (
+    <View style={[styles.chip, styles.stamp]}>
+      <Check size={12} color={colors.background} strokeWidth={3} />
+      <Text style={[styles.chiptext, styles.dark]}>unsubscribed</Text>
+    </View>
+  )
   const act = (action: Action) => {
     if (action !== 'unsubscribe') setOpen(false)
     if (action === 'folder') return router.push({ pathname: '/pick', params: { id: email.id } })
@@ -65,27 +100,19 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
   })
   if (open)
     return (
-      <View style={[styles.screen, styles.reader]}>
-        <View style={styles.sheet}>
-          <View style={styles.row}>
-            <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
-              {email.from}
-            </Text>
-            {email.unsubscribe && !stopped && (
-              <Pressable style={styles.link} onPress={() => act('unsubscribe')}>
-                <Text style={[styles.linktext, styles.warn]}>unsubscribe</Text>
-              </Pressable>
-            )}
-            <Pressable style={styles.link} onPress={() => setOpen(false)}>
-              <Text style={styles.linktext}>close</Text>
+      <Reader
+        email={email}
+        note={`${day(email.date)} · ${count(email.like)} from this sender`}
+        link={
+          stamp ||
+          (email.unsubscribe && (
+            <Pressable style={styles.link} onPress={() => act('unsubscribe')}>
+              <Text style={[styles.linktext, styles.warn]}>unsubscribe</Text>
             </Pressable>
-          </View>
-          <Text style={styles.subject}>{email.subject}</Text>
-          <Text style={[styles.muted, styles.when]}>
-            {day(email.date)} · {count(email.like)} from this sender
-          </Text>
-          <Body email={email} open />
-        </View>
+          ))
+        }
+        onClose={() => setOpen(false)}
+      >
         <View style={styles.actions}>
           {(['delete', 'archive', 'folder', 'keep'] as const).map((action) => {
             const Icon = icons[action]
@@ -101,62 +128,98 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
             )
           })}
         </View>
-      </View>
+      </Reader>
     )
   return (
-    <>
-      <Stage
-        id={email.id}
-        head={head}
-        reach={email.unsubscribe && !stopped ? [...sorts, 'unsubscribe'] : sorts}
-        hold={['folder', 'unsubscribe']}
-        onSwipe={act}
-        onTap={() => setOpen(true)}
-      >
-        <View style={styles.letter}>
-          <View style={styles.row}>
-            <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
-              {email.from}
-            </Text>
-            <Text style={styles.muted}>{day(email.date)}</Text>
-          </View>
-          <Text style={styles.subject} numberOfLines={3}>
-            {email.subject}
+    <Stage
+      id={email.id}
+      head={{
+        ...head,
+        status: (
+          <>
+            {head.status}
+            {last && last.id !== undone && (
+              <Notice
+                key={last.id}
+                swipe={last}
+                onUndo={() => {
+                  setUndone(last.id)
+                  undo.mutate(last.email)
+                }}
+              />
+            )}
+          </>
+        ),
+      }}
+      reach={email.unsubscribe && !stamp ? [...sorts, 'unsubscribe'] : sorts}
+      hold={['folder', 'unsubscribe']}
+      onSwipe={act}
+      onTap={() => setOpen(true)}
+    >
+      <View style={styles.letter}>
+        <View style={styles.row}>
+          <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
+            {email.from}
           </Text>
-          <View style={styles.row}>
-            {stopped && (
-              <View style={[styles.chip, styles.stamp]}>
-                <Check size={12} color={colors.background} strokeWidth={3} />
-                <Text style={[styles.chiptext, styles.dark]}>unsubscribed</Text>
-              </View>
-            )}
-            {email.like > 1 && (
-              <GestureDetector gesture={like}>
-                <View style={styles.chip}>
-                  <Text style={styles.chiptext}>{count(email.like)} like this</Text>
-                  <ChevronRight size={14} color={colors.text} strokeWidth={2.6} />
-                </View>
-              </GestureDetector>
-            )}
-          </View>
-          <Body email={email} />
+          <Text style={styles.muted}>{day(email.date)}</Text>
         </View>
-      </Stage>
-      {last && last.id !== undone && (
-        <Undo
-          key={last.id}
-          swipe={last}
-          onUndo={() => {
-            setUndone(last.id)
-            undo.mutate(last.email)
-          }}
-        />
-      )}
-    </>
+        <Text style={styles.subject} numberOfLines={3}>
+          {email.subject}
+        </Text>
+        <View style={styles.row}>
+          {stamp}
+          {email.like > 1 && (
+            <GestureDetector gesture={like}>
+              <View style={styles.chip}>
+                <Text style={styles.chiptext}>{count(email.like)} like this</Text>
+                <ChevronRight size={14} color={colors.text} strokeWidth={2.6} />
+              </View>
+            </GestureDetector>
+          )}
+        </View>
+        <Body email={email} />
+      </View>
+    </Stage>
   )
 }
 
-function Body({ email, open }: { email: Email; open?: boolean }) {
+export function Reader({
+  email,
+  note,
+  link,
+  onClose,
+  children,
+}: {
+  email: Letter
+  note: string
+  link?: ReactNode
+  onClose: () => void
+  children?: ReactNode
+}) {
+  return (
+    <View style={[styles.screen, styles.reader]}>
+      <View style={styles.sheet}>
+        <View style={styles.row}>
+          <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
+            {email.from}
+          </Text>
+          {link}
+          <Pressable style={styles.link} onPress={onClose}>
+            <Text style={styles.linktext}>close</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.subject}>{email.subject}</Text>
+        <Text style={[styles.muted, styles.when]}>{note}</Text>
+        <Body email={email} open />
+      </View>
+      {children}
+    </View>
+  )
+}
+
+type Letter = Pick<Email, 'from' | 'subject' | 'html' | 'text'>
+
+function Body({ email, open }: { email: Letter; open?: boolean }) {
   return email.html ? (
     <View style={styles.body} pointerEvents={open ? 'auto' : 'none'}>
       <EmailView
@@ -171,26 +234,20 @@ function Body({ email, open }: { email: Email; open?: boolean }) {
   )
 }
 
-function Undo({ swipe, onUndo }: { swipe: Swiped; onUndo: () => void }) {
+function Notice({ swipe, onUndo }: { swipe: Swiped & { done: boolean }; onUndo: () => void }) {
   const names = useQuery(folders).data
   const [shown, setShown] = useState(true)
-  const Icon = icons[swipe.action]
   useEffect(() => {
     const timer = setTimeout(() => setShown(false), 6000)
     return () => clearTimeout(timer)
   }, [])
   if (!shown) return null
   return (
-    <View style={styles.undo}>
-      <Icon size={18} color={colors[swipe.action]} />
-      <Text style={[styles.undotext, styles.grow]} numberOfLines={1}>
-        {cap(past[swipe.action])}
-        {swipe.folders?.length ? ` in ${where(swipe.folders, names)}` : ''}
-      </Text>
-      <Pressable style={styles.link} onPress={onUndo}>
-        <Text style={[styles.undotext, styles.underline]}>undo</Text>
-      </Pressable>
-    </View>
+    <Status
+      action={swipe.action}
+      text={cap(past[swipe.action]) + (swipe.folders?.length ? ` in ${where(swipe.folders, names)}` : '')}
+      onUndo={swipe.done && swipe.action !== 'unsubscribe' ? onUndo : undefined}
+    />
   )
 }
 
@@ -232,21 +289,4 @@ const styles = StyleSheet.create((theme, rt) => ({
   when: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 10, fontSize: 13 },
   actions: { flexDirection: 'row', gap: 8, marginTop: 12 },
   action: { flex: 1, height: 64, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 18 },
-  undo: {
-    position: 'absolute',
-    bottom: 74,
-    left: 40,
-    right: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    height: 48,
-    paddingLeft: 14,
-    paddingRight: 4,
-    borderRadius: 16,
-    backgroundColor: theme.colors.background,
-    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.4)',
-  },
-  undotext: { fontSize: 15, fontWeight: '600', color: theme.colors.text },
-  underline: { fontWeight: '800', textDecorationLine: 'underline' },
 }))

@@ -3,8 +3,8 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { Layers } from 'lucide-react-native'
-import { cleanups, group, useSweep, type Rule, type Sweep } from '../api'
-import { Button, count, Mail, phrase, verb } from '../ui'
+import { cleanups, group, rows, useSweep, type Row, type Rule, type Sweep } from '../api'
+import { Button, count, Loading, Mail, phrase, tall, verb } from '../ui'
 import { colors } from '../theme'
 
 export default function Group() {
@@ -14,10 +14,9 @@ export default function Group() {
   const cleanup = params.cleanup ? +params.cleanup : undefined
   const done = useQuery(cleanups).data?.done.find((row) => row.id === cleanup)
   const rule: Rule = run?.rule ?? (params.rule ? JSON.parse(params.rule) : (done?.rule ?? {}))
-  const list = useInfiniteQuery(group(cleanup ? { cleanup } : { rule }))
-  const pages = list.data?.pages
-  if (!pages) return null
-  const { count: total, since } = pages[0]
+  const page = useInfiniteQuery(group(cleanup ? { cleanup } : { rule })).data?.pages[0]
+  if (!page) return <Loading />
+  const { ids, count: total, since } = page
   const ink = run ? colors.background : colors.text
   return (
     <View style={styles.screen}>
@@ -41,9 +40,10 @@ export default function Group() {
         </View>
         <FlatList
           contentContainerStyle={styles.list}
-          data={pages.flatMap((page) => page.emails)}
-          renderItem={({ item }) => <Mail email={item} wide />}
-          onEndReached={() => list.fetchNextPage()}
+          data={ids}
+          windowSize={5}
+          getItemLayout={(_, index) => ({ length: tall, offset: tall * index, index })}
+          renderItem={({ index }) => <Line ids={ids} index={index} first={page.emails} />}
         />
       </View>
       {run && (
@@ -74,6 +74,12 @@ export default function Group() {
       )}
     </View>
   )
+}
+
+function Line({ ids, index, first }: { ids: string[]; index: number; first: Row[] }) {
+  const start = index - (index % 20)
+  const page = useQuery({ ...rows(ids.slice(start, start + 20)), initialData: start ? undefined : first }).data
+  return <Mail email={page?.[index % 20]} wide />
 }
 
 const styles = StyleSheet.create((theme, rt) => ({

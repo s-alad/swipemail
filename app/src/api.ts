@@ -40,6 +40,7 @@ export type Cleanups = InferResponseType<typeof client.cleanups.$get, 200>
 export type Sweep = InferRequestType<typeof client.cleanups.$post>['json']
 export type Swiped = { email: Email; action: Action; folders?: string[] }
 export type Split = NonNullable<Cleanups['split']>
+export type Row = InferResponseType<typeof client.rows.$get, 200>[number]
 
 export const mail = queryOptions({
   queryKey: ['mail'],
@@ -72,6 +73,16 @@ export const group = (by: { rule?: Rule; cleanup?: number; folder?: string }) =>
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.emails.length < 20 ? undefined : pages.length * 20),
   })
+
+export const rows = (ids: string[]) =>
+  queryOptions({
+    queryKey: ['rows', ids],
+    queryFn: () => parseResponse(client.rows.$get({ query: { ids: ids.join() } })),
+    staleTime: Infinity,
+  })
+
+export const email = (id: string) =>
+  queryOptions({ queryKey: ['email', id], queryFn: () => parseResponse(client.mail[':id'].$get({ param: { id } })) })
 
 export const shift = (cache: QueryClient, email: Email, by: 1 | -1) =>
   cache.setQueryData(mail.queryKey, (data) =>
@@ -106,6 +117,7 @@ export function useSwipe() {
 export function useSweep() {
   const cache = useQueryClient()
   return useMutation({
+    mutationKey: ['sweep'],
     mutationFn: (json: Sweep) => parseResponse(client.cleanups.$post({ json })),
     onMutate: ({ rule }) => {
       cache.setQueryData(mail.queryKey, (data) => data && { ...data, emails: [] })

@@ -56,7 +56,7 @@ export default function Done() {
                 : `put them back in ${done.rule.in ? where([done.rule.in], names) : 'my inbox'}`
             }
             outline
-            disabled={restore.isPending}
+            busy={restore.isPending}
             onPress={() => restore.mutate()}
           />
         </>

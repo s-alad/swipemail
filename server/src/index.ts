@@ -66,6 +66,7 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       return c.json({ open })
     },
   )
+  .get('/mail/:id', async (c) => c.json(await gmail.read(c.var.api, c.req.param('id'))))
   .delete('/mail/:id', async (c) => {
     const [last] = await db
       .select()
@@ -207,11 +208,15 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
           : await gmail.find(api, gmail.search(by.rule ?? {}), await kept(c.var.user))
       const page = (list: string[]) => Promise.all(list.map((id) => gmail.meta(api, id)))
       return c.json({
+        ids,
         count: ids.length,
         since: (await page(ids.slice(-1)))[0]?.date ?? null,
         emails: await page(ids.slice(offset, offset + 20)),
       })
     },
+  )
+  .get('/rows', zValidator('query', z.object({ ids: z.string() })), async (c) =>
+    c.json(await Promise.all(c.req.valid('query').ids.split(',').map((id) => gmail.meta(c.var.api, id)))),
   )
   .get('/progress', async (c) => {
     const { rows } = await db.execute<{

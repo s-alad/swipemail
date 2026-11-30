@@ -4,14 +4,14 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { ChevronRight } from 'lucide-react-native'
 import { folders, group } from '../../../api'
-import { Chips, count, Mail, path, Screen } from '../../../ui'
+import { Chips, count, Loading, Mail, path, Screen } from '../../../ui'
 import { colors } from '../../../theme'
 
 export default function Folder() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const folder = useQuery(folders).data?.find((folder) => folder.id === id)
   const emails = useInfiniteQuery(group({ folder: id }))
-  if (!folder) return null
+  if (!folder) return <Loading />
   const parts = folder.name.split('/')
   return (
     <Screen
@@ -33,12 +33,16 @@ export default function Folder() {
         </Pressable>
         {folder.rule && <Chips rule={folder.rule} />}
       </View>
-      <FlatList
-        style={styles.list}
-        data={emails.data?.pages.flatMap((page) => page.emails)}
-        renderItem={({ item }) => <Mail email={item} wide />}
-        onEndReached={() => emails.fetchNextPage()}
-      />
+      {emails.isPending ? (
+        <Loading />
+      ) : (
+        <FlatList
+          style={styles.list}
+          data={emails.data?.pages.flatMap((page) => page.emails)}
+          renderItem={({ item }) => <Mail email={item} wide />}
+          onEndReached={() => emails.fetchNextPage()}
+        />
+      )}
     </Screen>
   )
 }

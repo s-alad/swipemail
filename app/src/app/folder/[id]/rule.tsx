@@ -46,7 +46,13 @@ export default function Rules() {
       <Conditions rule={rule} keys={['not']} add="add an exception" onChange={setDraft} />
       {folder.rule && (
         <View style={styles.stop}>
-          <Button label="stop sending new mail here" color={colors.delete} outline onPress={() => save.mutate(null)} />
+          <Button
+            label="stop sending new mail here"
+            color={colors.delete}
+            outline
+            busy={save.isPending}
+            onPress={() => save.mutate(null)}
+          />
         </View>
       )}
     </Screen>
