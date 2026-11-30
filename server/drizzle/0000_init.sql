@@ -46,6 +46,15 @@ CREATE TABLE "verification" (
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "cleanup" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"action" text NOT NULL,
+	"rule" jsonb NOT NULL,
+	"folders" text[] NOT NULL,
+	"ran_at" timestamp
+);
+--> statement-breakpoint
 CREATE TABLE "email" (
 	"id" text NOT NULL,
 	"user_id" text NOT NULL,
@@ -63,13 +72,18 @@ CREATE TABLE "swipe" (
 	"user_id" text NOT NULL,
 	"email_id" text NOT NULL,
 	"action" text NOT NULL,
+	"folders" text[] DEFAULT '{}' NOT NULL,
+	"cleanup_id" integer,
 	"created_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "cleanup" ADD CONSTRAINT "cleanup_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "email" ADD CONSTRAINT "email_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "swipe" ADD CONSTRAINT "swipe_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "swipe" ADD CONSTRAINT "swipe_cleanup_id_cleanup_id_fk" FOREIGN KEY ("cleanup_id") REFERENCES "public"."cleanup"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "account_userId_idx" ON "account" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "session_userId_idx" ON "session" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX "verification_identifier_idx" ON "verification" USING btree ("identifier");
+CREATE INDEX "verification_identifier_idx" ON "verification" USING btree ("identifier");--> statement-breakpoint
+CREATE INDEX "swipe_user_email" ON "swipe" USING btree ("user_id","email_id");
