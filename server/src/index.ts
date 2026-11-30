@@ -9,6 +9,7 @@ import { db } from './db.ts'
 import { account } from './auth-schema.ts'
 import { email, swipe, cleanup, actions, sorts, rule } from './schema.ts'
 import * as gmail from './gmail.ts'
+import { parse } from 'tldts'
 
 const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
   .use(cors({ origin: 'http://localhost:8081', credentials: true }))
@@ -42,7 +43,7 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
     const like = new Map(
       await Promise.all(
         [...new Set(emails.map((e) => e.from))].map(
-          async (from) => [from, (await gmail.find(api, { q: gmail.search({ from }) }, skip)).length] as const,
+          async (from) => [from, (await gmail.find(api, gmail.search({ from }), skip)).length] as const,
         ),
       ),
     )
@@ -105,10 +106,11 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
     const counted = await Promise.all(
       (await suggest(user)).map(async (s) => ({
         ...s,
-        count: (await gmail.find(api, { q: gmail.search({ from: s.from }) }, skip)).length,
+        count: (await gmail.find(api, gmail.search({ from: s.from }), skip)).length,
       })),
     )
     return c.json({
+      split: await split(user, api),
       suggested: counted
         .filter((s) => s.count >= 5)
         .sort((a, b) => b.count - a.count)
@@ -148,7 +150,8 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
           and(
             eq(cleanup.userId, user),
             isNull(cleanup.ranAt),
-            sql`${cleanup.rule}->>'from' = ${body.rule.from ?? null}`,
+            sql`${cleanup.rule}->>'from' is not distinct from ${body.rule.from ?? null}`,
+            sql`${cleanup.rule}->>'in' is not distinct from ${body.rule.in ?? null}`,
           ),
         )
       const [{ id }] = await db
@@ -156,13 +159,14 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
         .values({ ...body, userId: user, ranAt: body.later ? null : new Date() })
         .returning({ id: cleanup.id })
       if (body.later) return c.json({ open: null })
-      const ids = await gmail.find(api, { q: gmail.search(body.rule) }, await kept(user))
+      const ids = await gmail.find(api, gmail.search(body.rule), await kept(user))
       await db.execute(sql`
         insert into swipe (user_id, email_id, action, folders, cleanup_id)
         select ${user}, email_id, ${body.action}, ${sql.param(body.folders)}::text[], ${id}
         from unnest(${sql.param(ids)}::text[]) with ordinality as found (email_id, position)
         order by position`)
-      await gmail.move(api, ids, body.action, body.folders)
+      await gmail.move(api, ids, body.action, body.folders, false, body.rule.in)
+      if (body.future && body.rule.in) await gmail.stop(api, body.rule.in, body.rule.from)
       if (body.future) await Promise.all(body.folders.map((folder) => gmail.send(api, folder, body.rule)))
       if (!body.unsubscribe || !ids.length) return c.json({ open: null })
       await db.insert(swipe).values({ userId: user, emailId: ids[0], action: 'unsubscribe' })
@@ -175,7 +179,7 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       .select()
       .from(cleanup)
       .where(and(eq(cleanup.userId, user), eq(cleanup.id, id)))
-    await gmail.move(c.var.api, await sorted(id), done.action, done.folders, true)
+    await gmail.move(c.var.api, await sorted(id), done.action, done.folders, true, done.rule.in)
     await db.delete(cleanup).where(eq(cleanup.id, id))
     return c.body(null, 204)
   })
@@ -200,7 +204,7 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
         ? await sorted(by.cleanup)
         : by.folder
           ? await gmail.find(api, { labelIds: [by.folder] }, undefined, offset + 20)
-          : await gmail.find(api, { q: gmail.search(by.rule ?? {}) }, await kept(c.var.user))
+          : await gmail.find(api, gmail.search(by.rule ?? {}), await kept(c.var.user))
       const page = (list: string[]) => Promise.all(list.map((id) => gmail.meta(api, id)))
       return c.json({
         count: ids.length,
@@ -220,7 +224,9 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       from (
         select action, cleanup_id, 1 + count(*) filter (where cleanup_id is null and action <> 'unsubscribe')
           over (order by id rows between unbounded preceding and 1 preceding) / 100 as round
-        from swipe where user_id = ${c.var.user}
+        from swipe where user_id = ${c.var.user} and not exists (
+          select from cleanup where id = cleanup_id and rule->>'in' is not null
+        )
       ) rounds
       group by round, action
       order by round desc`)
@@ -244,6 +250,42 @@ async function kept(user: string) {
 async function sorted(id: number) {
   const rows = await db.select({ id: swipe.emailId }).from(swipe).where(eq(swipe.cleanupId, id)).orderBy(swipe.id)
   return rows.map((row) => row.id)
+}
+
+async function split(user: string, api: gmail.Api) {
+  const { rows } = await db.execute<{ folder: string; senders: string[] }>(sql`
+    select folder, array_agg(sender order by filed desc) as senders
+    from (
+      select folder, coalesce(e."from", c.rule->>'from') as sender, count(*) as filed
+      from swipe s
+        left join email e on e.user_id = s.user_id and e.id = s.email_id
+        left join cleanup c on c.id = s.cleanup_id,
+        unnest(s.folders) folder
+      where s.user_id = ${user} and s.action = 'folder'
+      group by folder, sender
+      having count(*) >= 3
+    ) filed
+    where sender is not null and not exists (
+      select from cleanup
+      where user_id = ${user} and rule->>'in' = folder and coalesce(rule->>'from', sender) = sender
+    )
+    group by folder
+    having count(*) >= 2
+    order by sum(filed) desc
+    limit 1`)
+  if (!rows.length) return null
+  const [{ folder, senders }] = rows
+  const parts = await Promise.all(
+    senders.slice(0, 5).map(async (from) => ({
+      from,
+      name: parse(from).domainWithoutSuffix ?? from,
+      count: (await gmail.find(api, gmail.search({ from, in: folder }))).length,
+    })),
+  )
+  const worth = parts.filter(
+    (part, i) => part.count >= 20 && parts.findIndex((other) => other.name === part.name) === i,
+  )
+  return worth.length < 2 ? null : { folder, parts: worth }
 }
 
 async function suggest(user: string) {

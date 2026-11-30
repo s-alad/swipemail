@@ -13,6 +13,7 @@ export const rule = z
     subject: words,
     not: words,
     older: z.enum(['1m', '6m', '1y']).optional(),
+    in: z.string().min(1).optional(),
   })
   .refine(({ not, ...rule }) => Object.values(rule).some(Boolean))
 export type Rule = z.infer<typeof rule>

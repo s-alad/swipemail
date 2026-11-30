@@ -7,7 +7,7 @@ import { GestureDetector, useTapGesture } from 'react-native-gesture-handler'
 import { StyleSheet } from 'react-native-unistyles'
 import { Check, ChevronRight } from 'lucide-react-native'
 import { cleanups, client, folders, mail, shift, useSwipe, type Action, type Email, type Swiped } from './api'
-import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Tips } from './cards'
+import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Splitting, Tips } from './cards'
 import { icons, sorts, Stage, type Head } from './stage'
 import EmailView from './email-view'
 import { cap, count, day, past, where } from './ui'
@@ -16,7 +16,9 @@ import { colors } from './theme'
 export function Deck() {
   const { intro } = useLocalSearchParams<{ intro?: string }>()
   const inbox = useQuery(mail)
-  const bulk = useQuery(cleanups).data?.suggested.find((s) => s.sure && !s.later)
+  const { suggested, split } = useQuery(cleanups).data ?? {}
+  const bulk = suggested?.find((s) => s.sure && !s.later)
+  const [later, setLater] = useState<string>()
   const [step, setStep] = useState<number>()
   const [rested, setRested] = useState(0)
 
@@ -31,6 +33,8 @@ export function Deck() {
   if (cards && cards % 100 === 0 && rested !== cards)
     return <Round left={left} round={cards / 100} onNext={() => setRested(cards)} />
   if (bulk) return <Bulk key={bulk.from} bulk={bulk} head={head} />
+  if (split && split.folder !== later)
+    return <Splitting key={split.folder} split={split} head={head} onLater={() => setLater(split.folder)} />
   if (emails.length) return <Sorting email={emails[0]} head={head} />
   return left > 0 ? <View style={styles.screen} /> : <CaughtUp />
 }

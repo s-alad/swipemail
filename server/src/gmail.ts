@@ -27,17 +27,14 @@ export async function find(
     : [...ids, ...(await find(api, query, skip, max - ids.length, data.nextPageToken))]
 }
 
-export function search(rule: Rule) {
+export function search({ in: folder = 'INBOX', older, ...rule }: Rule) {
   const { from, query, negatedQuery } = criteria(rule)
-  return [
-    'in:inbox',
-    from && `from:${from}`,
-    query,
-    negatedQuery && `-${negatedQuery}`,
-    rule.older && `older_than:${rule.older}`,
-  ]
-    .filter(Boolean)
-    .join(' ')
+  return {
+    labelIds: [folder],
+    q: [from && `from:${from}`, query, negatedQuery && `-${negatedQuery}`, older && `older_than:${older}`]
+      .filter(Boolean)
+      .join(' '),
+  }
 }
 
 export async function read(api: Api, id: string) {
@@ -77,11 +74,18 @@ export async function meta(api: Api, id: string) {
   }
 }
 
-export async function move(api: Api, ids: string[], action: (typeof actions)[number], folders: string[], back = false) {
+export async function move(
+  api: Api,
+  ids: string[],
+  action: (typeof actions)[number],
+  folders: string[],
+  back = false,
+  source = 'INBOX',
+) {
   const labels = {
-    delete: [['TRASH'], ['INBOX']],
-    archive: [[], ['INBOX']],
-    folder: [folders, ['INBOX']],
+    delete: [['TRASH'], [source]],
+    archive: [[], [source]],
+    folder: [folders, [source]],
     keep: null,
     unsubscribe: null,
   }[action]
@@ -182,16 +186,18 @@ export const send = (api: Api, folder: string, rule: Rule) =>
     requestBody: { criteria: criteria(rule), action: { addLabelIds: [folder], removeLabelIds: ['INBOX'] } },
   })
 
-export async function stop(api: Api, folder: string) {
-  const old = filing((await api.users.settings.filters.list({ userId })).data, folder)
+export async function stop(api: Api, folder: string, from?: string) {
+  const old = filing((await api.users.settings.filters.list({ userId })).data, folder, from)
   if (old) await api.users.settings.filters.delete({ userId, id: old.id! })
 }
 
 const header = (data: gmail_v1.Schema$Message, name: string) =>
   data.payload?.headers?.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? ''
 
-const filing = (filters: gmail_v1.Schema$ListFiltersResponse, folder: string) =>
-  filters.filter?.find((filter) => filter.action?.addLabelIds?.includes(folder))
+const filing = (filters: gmail_v1.Schema$ListFiltersResponse, folder: string, from?: string) =>
+  filters.filter?.find(
+    (filter) => filter.action?.addLabelIds?.includes(folder) && (!from || filter.criteria?.from === from),
+  )
 
 const criteria = ({ from, subject, not }: Rule) => ({ from, query: has(subject), negatedQuery: has(not) })
 

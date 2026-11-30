@@ -16,9 +16,9 @@ import {
   Undo2,
   WifiOff,
 } from 'lucide-react-native'
-import { auth, folders, group, progress, useSweep, type Cleanups, type Sweep } from './api'
+import { auth, folders, group, progress, useSplit, useSweep, type Cleanups, type Split, type Sweep } from './api'
 import { Header, sorts, Stage, type Head } from './stage'
-import { Button, cap, Chips, count, evidence, Quad, Sample, Stats, Tick, verb, where } from './ui'
+import { Button, cap, Chips, count, evidence, path, Quad, Sample, Stats, Tick, verb, where } from './ui'
 import { colors } from './theme'
 
 const arrows = { delete: ArrowLeft, keep: ArrowRight, archive: ArrowUp, folder: ArrowDown, unsubscribe: ArrowDownLeft }
@@ -180,6 +180,93 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
   )
 }
 
+export function Splitting({ split, head, onLater }: { split: Split; head: Head; onLater: () => void }) {
+  const run = useSplit()
+  const folder = useQuery(folders).data?.find((folder) => folder.id === split.folder)
+  const [off, setOff] = useState<string[]>([])
+  const [future, setFuture] = useState(true)
+  if (!folder) return null
+  const parts = split.parts.filter((part) => !off.includes(part.from))
+  const rest = folder.total - parts.reduce((n, part) => n + part.count, 0)
+  return (
+    <Stage
+      id={folder.id}
+      head={head}
+      lit="folder"
+      reach={parts.length ? ['folder', 'keep'] : ['keep']}
+      all
+      words={{ folder: 'split', keep: 'leave as is' }}
+      onSwipe={(action) => run.mutate({ folder, parts: action === 'keep' ? [] : parts, future })}
+    >
+      <View style={[styles.band, { backgroundColor: colors.folder }]}>
+        <Layers size={16} color={colors.background} />
+        <Text style={styles.bandtext}>bulk cleanup</Text>
+      </View>
+      <View style={styles.bulk}>
+        <Text style={styles.verb}>Split your</Text>
+        <Text style={styles.total}>{count(folder.total)}</Text>
+        <Text style={styles.verb}>
+          {path(folder.name)} into {parts.length} {parts.length === 1 ? 'folder' : 'folders'}?
+        </Text>
+        <View style={styles.parts}>
+          {split.parts.map((part) => (
+            <Pressable
+              key={part.from}
+              style={styles.part}
+              onPress={() =>
+                setOff(off.includes(part.from) ? off.filter((from) => from !== part.from) : [...off, part.from])
+              }
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: !off.includes(part.from) }}
+            >
+              <Tick on={!off.includes(part.from)} color={colors.folder} />
+              <View style={styles.grow}>
+                <Text style={styles.targettext} numberOfLines={1}>
+                  <Text style={styles.muted}>{path(folder.name)} / </Text>
+                  {part.name}
+                </Text>
+                <Text style={styles.from} numberOfLines={1}>
+                  from {part.from}
+                </Text>
+              </View>
+              <Text style={styles.from}>{count(part.count)}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {rest > 0 && (
+          <Text style={styles.evidence}>
+            The other {count(rest)} stay in {path(folder.name)}.
+          </Text>
+        )}
+        <View style={styles.grow} />
+        <Pressable
+          style={styles.choice}
+          onPress={() => setFuture(!future)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: future }}
+        >
+          <Tick on={future} color={colors.folder} />
+          <Text style={styles.choicetext}>Send new mail to these folders too</Text>
+        </Pressable>
+        <View style={styles.buttons}>
+          <View style={styles.grow}>
+            <Button label="later" outline onPress={onLater} />
+          </View>
+          <View style={styles.wide}>
+            <Button
+              label="split them"
+              color={colors.folder}
+              icon={ArrowDown}
+              disabled={!parts.length}
+              onPress={() => run.mutate({ folder, parts, future })}
+            />
+          </View>
+        </View>
+      </View>
+    </Stage>
+  )
+}
+
 export function Round({ left, round, onNext }: { left: number; round: number; onNext: () => void }) {
   const rows = useQuery(progress).data?.filter((row) => row.round === round) ?? []
   const sum = (key: 'count' | 'cleanups', unsubscribes: boolean) =>
@@ -286,6 +373,16 @@ const styles = StyleSheet.create((theme, rt) => ({
   },
   targettext: { flex: 1, fontSize: 15, fontWeight: '600', color: theme.colors.text },
   evidence: { marginTop: 10, fontSize: 15, lineHeight: 22, color: theme.colors.soft },
+  parts: { marginTop: 10, borderBottomWidth: 1, borderBottomColor: theme.colors.line },
+  part: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    height: 56,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.line,
+  },
+  from: { fontSize: 13, lineHeight: 18, color: theme.colors.muted },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44 },
   choicetext: { flex: 1, fontSize: 14, color: theme.colors.text },
   buttons: { flexDirection: 'row', gap: 8, marginTop: 4 },

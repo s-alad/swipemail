@@ -33,7 +33,10 @@ const sector = (x: number, y: number) => {
   return (Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8
 }
 
-const word = (action: Action, all?: boolean) => (all ? `${verb(action)} all` : action).toUpperCase()
+type Words = Partial<Record<Action, string>>
+
+const word = (action: Action, all?: boolean, words?: Words) =>
+  (words ? (words[action] ?? '') : all ? `${verb(action)} all` : action).toUpperCase()
 
 export const sorts = ['keep', 'delete', 'archive', 'folder'] as const
 
@@ -45,6 +48,7 @@ type Props<T extends Action> = {
   hold?: readonly T[]
   lit?: Action
   all?: boolean
+  words?: Words
   onSwipe: (action: T) => void
   onTap?: () => void
   children: ReactNode
@@ -63,13 +67,13 @@ export function Stage<T extends Action>({ id, ...props }: Props<T> & { id: strin
             <BellOff size={18} color={colors.background} strokeWidth={2.4} />
           </View>
         )}
-        <Text style={[styles.edge, styles.up, ink('archive')]}>{word('archive', props.all)}</Text>
-        <Text style={[styles.edge, styles.down, ink('folder')]}>{word('folder', props.all)}</Text>
+        <Text style={[styles.edge, styles.up, ink('archive')]}>{word('archive', props.all, props.words)}</Text>
+        <Text style={[styles.edge, styles.down, ink('folder')]}>{word('folder', props.all, props.words)}</Text>
         <View style={[styles.side, styles.west]}>
-          <Text style={[styles.edge, styles.turned, ink('delete')]}>{word('delete', props.all)}</Text>
+          <Text style={[styles.edge, styles.turned, ink('delete')]}>{word('delete', props.all, props.words)}</Text>
         </View>
         <View style={[styles.side, styles.east]}>
-          <Text style={[styles.edge, styles.turn, ink('keep')]}>{word('keep', props.all)}</Text>
+          <Text style={[styles.edge, styles.turn, ink('keep')]}>{word('keep', props.all, props.words)}</Text>
         </View>
         {props.all && <View style={[styles.sliver, styles.far]} />}
         {props.all && <View style={styles.sliver} />}
@@ -79,7 +83,7 @@ export function Stage<T extends Action>({ id, ...props }: Props<T> & { id: strin
   )
 }
 
-function Swipe<T extends Action>({ head, reach, hold = [], all, onSwipe, onTap, children }: Props<T>) {
+function Swipe<T extends Action>({ head, reach, hold = [], all, words, onSwipe, onTap, children }: Props<T>) {
   const { width, height } = useWindowDimensions()
   const x = useSharedValue(0)
   const y = useSharedValue(0)
@@ -147,7 +151,7 @@ function Swipe<T extends Action>({ head, reach, hold = [], all, onSwipe, onTap, 
       <Animated.View style={[styles.paint, paint]} pointerEvents="none">
         <Header {...head} dark />
         {reach.map((action) => (
-          <Mark key={action} action={action} all={all} hover={hover} zone={zone} />
+          <Mark key={action} action={action} label={word(action, all, words)} hover={hover} zone={zone} />
         ))}
       </Animated.View>
       <GestureDetector gesture={useCompetingGestures(pan, tap)}>
@@ -161,12 +165,12 @@ function Swipe<T extends Action>({ head, reach, hold = [], all, onSwipe, onTap, 
 
 function Mark({
   action,
-  all,
+  label,
   hover,
   zone,
 }: {
   action: Action
-  all?: boolean
+  label: string
   hover: SharedValue<number>
   zone: SharedValue<number>
 }) {
@@ -178,7 +182,7 @@ function Mark({
   return (
     <Animated.View style={[action === 'folder' || action === 'unsubscribe' ? styles.high : styles.low, style]}>
       <Icon size={40} color={colors.background} />
-      <Text style={[styles.mark, word(action, all).length > 7 && styles.long]}>{word(action, all)}</Text>
+      <Text style={[styles.mark, label.length > 7 && styles.long]}>{label}</Text>
       {action === 'unsubscribe' && <Text style={styles.warn}>Can't be undone.</Text>}
     </Animated.View>
   )

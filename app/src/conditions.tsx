@@ -15,7 +15,7 @@ export function Conditions({
   onChange,
 }: {
   rule: Rule
-  keys: readonly (keyof Rule)[]
+  keys: readonly (keyof typeof names)[]
   add: string
   onChange: (rule: Rule) => void
 }) {

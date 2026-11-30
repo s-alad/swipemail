@@ -50,7 +50,11 @@ export default function Done() {
             onAll={() => router.push({ pathname: '/group', params: { cleanup: id } })}
           />
           <Button
-            label={done.action === 'keep' ? 'sort them again' : 'put them back in my inbox'}
+            label={
+              done.action === 'keep'
+                ? 'sort them again'
+                : `put them back in ${done.rule.in ? where([done.rule.in], names) : 'my inbox'}`
+            }
             outline
             disabled={restore.isPending}
             onPress={() => restore.mutate()}

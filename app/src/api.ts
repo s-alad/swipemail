@@ -39,6 +39,7 @@ export type Progress = InferResponseType<typeof client.progress.$get, 200>
 export type Cleanups = InferResponseType<typeof client.cleanups.$get, 200>
 export type Sweep = InferRequestType<typeof client.cleanups.$post>['json']
 export type Swiped = { email: Email; action: Action; folders?: string[] }
+export type Split = NonNullable<Cleanups['split']>
 
 export const mail = queryOptions({
   queryKey: ['mail'],
@@ -115,5 +116,22 @@ export function useSweep() {
     },
     onSuccess: ({ open }) => open && Linking.openURL(open),
     onSettled: () => cache.invalidateQueries(),
+  })
+}
+
+export function useSplit() {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ folder, parts, future }: { folder: Folder; parts: Split['parts']; future: boolean }) => {
+      if (!parts.length) await client.cleanups.$post({ json: { action: 'keep', rule: { in: folder.id }, later: true } })
+      for (const part of parts) {
+        const { id } = await parseResponse(client.folders.$post({ json: { name: `${folder.name}/${part.name}` } }))
+        await client.cleanups.$post({
+          json: { action: 'folder', rule: { from: part.from, in: folder.id }, folders: [id], future },
+        })
+      }
+    },
+    onMutate: () => cache.setQueryData(cleanups.queryKey, (data) => data && { ...data, split: null }),
+    onSettled: () => cache.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'mail' }),
   })
 }
