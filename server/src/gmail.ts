@@ -164,6 +164,18 @@ export async function folder(api: Api, name: string) {
   return ids.at(-1)!
 }
 
+export async function rename(api: Api, id: string, name: string) {
+  const labels = (await api.users.labels.list({ userId })).data.labels!
+  const old = labels.find((label) => label.id === id)!.name!
+  await Promise.all(
+    labels
+      .filter((label) => label.id === id || label.name!.startsWith(`${old}/`))
+      .map((label) =>
+        api.users.labels.patch({ userId, id: label.id!, requestBody: { name: name + label.name!.slice(old.length) } }),
+      ),
+  )
+}
+
 export const send = (api: Api, folder: string, rule: Rule) =>
   api.users.settings.filters.create({
     userId,

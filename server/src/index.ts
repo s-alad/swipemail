@@ -89,6 +89,10 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
   .post('/folders', zValidator('json', z.object({ name: z.string().min(1) })), async (c) =>
     c.json({ id: await gmail.folder(c.var.api, c.req.valid('json').name) }),
   )
+  .put('/folders/:id', zValidator('json', z.object({ name: z.string().min(1) })), async (c) => {
+    await gmail.rename(c.var.api, c.req.param('id'), c.req.valid('json').name)
+    return c.json({ id: c.req.param('id') })
+  })
   .put('/folders/:id/rule', zValidator('json', z.object({ rule: rule.nullable() })), async (c) => {
     const { rule } = c.req.valid('json')
     await gmail.stop(c.var.api, c.req.param('id'))

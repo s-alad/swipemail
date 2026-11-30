@@ -10,23 +10,28 @@ import { Button, count, Find, path, Screen, Title, Tree } from '../../ui'
 import { colors } from '../../theme'
 
 export default function New() {
-  const params = useLocalSearchParams<{ id?: string; run?: string; picked?: string; inside?: string }>()
+  const params = useLocalSearchParams<{ id?: string; run?: string; picked?: string; inside?: string; edit?: string }>()
   const cache = useQueryClient()
   const swipe = useSwipe()
   const sweep = useSweep()
   const email = useQuery(mail).data?.emails.find((email) => email.id === params.id)
   const run: Sweep | undefined = params.run && JSON.parse(params.run)
   const all = useQuery(folders).data ?? []
-  const [parent, setParent] = useState(params.inside)
-  const [names, setNames] = useState([''])
+  const old = all.find((folder) => folder.id === params.edit)
+  const [parent, setParent] = useState(old ? old.name.split('/').slice(0, -1).join('/') : params.inside)
+  const [names, setNames] = useState([old?.name.split('/').at(-1) ?? ''])
   const [choosing, setChoosing] = useState(false)
   const [find, setFind] = useState('')
   const [focus, setFocus] = useState(0)
   const depth = parent ? 1 : 0
   const parts = names.map((name) => name.trim())
   const create = useMutation({
-    mutationFn: () =>
-      parseResponse(client.folders.$post({ json: { name: [parent, ...parts].filter(Boolean).join('/') } })),
+    mutationFn: () => {
+      const json = { name: [parent, ...parts].filter(Boolean).join('/') }
+      return parseResponse(
+        old ? client.folders[':id'].$put({ param: { id: old.id }, json }) : client.folders.$post({ json }),
+      )
+    },
     onSuccess: ({ id }) => {
       cache.invalidateQueries({ queryKey: folders.queryKey })
       const into: string[] = [...JSON.parse(params.picked ?? '[]'), id]
@@ -37,14 +42,14 @@ export default function New() {
   })
   if (choosing)
     return (
-      <Screen back="new folder" onBack={() => setChoosing(false)}>
+      <Screen back={old ? 'edit folder' : 'new folder'} onBack={() => setChoosing(false)}>
         <Title>Put it inside</Title>
         <View style={styles.find}>
           <Find value={find} onChange={setFind} />
         </View>
         <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
           <Tree
-            folders={all}
+            folders={all.filter((folder) => !old || !`${folder.name}/`.startsWith(`${old.name}/`))}
             find={find}
             right={(folder) => <Text style={styles.total}>{count(folder.total)}</Text>}
             onPress={(folder) => {
@@ -57,7 +62,7 @@ export default function New() {
     )
   return (
     <Screen back="back">
-      <Title>New folder</Title>
+      <Title>{old ? 'Edit folder' : 'New folder'}</Title>
       <Pressable style={[styles.row, styles.gap]} onPress={() => setChoosing(true)}>
         <Folder size={20} color={colors.folder} />
         <Text style={parent ? styles.name : styles.soft}>{parent ? path(parent) : 'put it inside a folder'}</Text>
@@ -89,16 +94,18 @@ export default function New() {
           )}
         </View>
       ))}
-      <Pressable
-        style={[styles.row, { marginLeft: (depth + names.length) * 24 }]}
-        onPress={() => setNames([...names, ''])}
-      >
-        <Plus size={20} color={colors.folder} />
-        <Text style={styles.soft}>add a subfolder</Text>
-      </Pressable>
+      {!old && (
+        <Pressable
+          style={[styles.row, { marginLeft: (depth + names.length) * 24 }]}
+          onPress={() => setNames([...names, ''])}
+        >
+          <Plus size={20} color={colors.folder} />
+          <Text style={styles.soft}>add a subfolder</Text>
+        </Pressable>
+      )}
       <View style={styles.gap}>
         <Button
-          label={email || run ? 'create and file' : 'create'}
+          label={old ? 'save' : email || run ? 'create and file' : 'create'}
           color={colors.folder}
           disabled={create.isPending || parts.includes('')}
           onPress={() => create.mutate()}
