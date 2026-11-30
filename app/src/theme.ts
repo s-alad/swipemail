@@ -16,12 +16,10 @@ export const colors = {
   unsubscribe: '#ffb300',
 }
 
-const dark = { colors }
-
-type themes = { dark: typeof dark }
-
 declare module 'react-native-unistyles' {
-  export interface UnistylesThemes extends themes {}
+  export interface UnistylesThemes {
+    dark: { colors: typeof colors }
+  }
 }
 
-StyleSheet.configure({ themes: { dark }, settings: { initialTheme: 'dark' } })
+StyleSheet.configure({ themes: { dark: { colors } }, settings: { initialTheme: 'dark' } })

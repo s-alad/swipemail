@@ -10,7 +10,8 @@ export default function Done() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const cache = useQueryClient()
   const names = useQuery(folders).data
-  const done = useQuery(cleanups).data?.done.find((row) => row.id === +id)
+  const list = useQuery(cleanups)
+  const done = list.data?.done.find((row) => row.id === +id)
   const emails = useInfiniteQuery(group({ cleanup: +id })).data?.pages[0].emails.slice(0, 4)
   const restore = useMutation({
     mutationFn: () => client.cleanups[':id'].$delete({ param: { id } }),
@@ -21,6 +22,8 @@ export default function Done() {
   })
   if (!done) return null
   const ran = new Date(done.ranAt!)
+  const until = done.action === 'delete' && new Date(ran.getTime() + 30 * 86400000)
+  const gone = until && until.getTime() < list.dataUpdatedAt
   return (
     <Screen back="cleanups">
       <View style={styles.head}>
@@ -34,22 +37,25 @@ export default function Done() {
       </View>
       <Text style={styles.when}>
         {ran.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.
-        {done.action === 'delete' &&
-          ` In Gmail's trash until ${new Date(ran.getTime() + 30 * 86400000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.`}
+        {until &&
+          !gone &&
+          ` In Gmail's trash until ${until.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.`}
       </Text>
       <Chips rule={done.rule} />
-      <Sample
-        emails={emails}
-        total={done.count}
-        onAll={() => router.push({ pathname: '/group', params: { cleanup: id } })}
-      />
-      {done.action !== 'keep' && (
-        <Button
-          label="put them back in my inbox"
-          outline
-          disabled={restore.isPending}
-          onPress={() => restore.mutate()}
-        />
+      {!gone && (
+        <>
+          <Sample
+            emails={emails}
+            total={done.count}
+            onAll={() => router.push({ pathname: '/group', params: { cleanup: id } })}
+          />
+          <Button
+            label={done.action === 'keep' ? 'sort them again' : 'put them back in my inbox'}
+            outline
+            disabled={restore.isPending}
+            onPress={() => restore.mutate()}
+          />
+        </>
       )}
     </Screen>
   )

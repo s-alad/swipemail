@@ -55,7 +55,50 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
     if (action === 'folder') return router.push({ pathname: '/pick', params: { id: email.id } })
     swipe.mutate({ email, action })
   }
-  if (open) return <Reader email={email} stopped={stopped} onAct={act} onClose={() => setOpen(false)} />
+  const like = useTapGesture({
+    runOnJS: true,
+    onActivate: () => router.push({ pathname: '/cleanup/new', params: { from: email.from } }),
+  })
+  if (open)
+    return (
+      <View style={[styles.screen, styles.reader]}>
+        <View style={styles.sheet}>
+          <View style={styles.row}>
+            <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
+              {email.from}
+            </Text>
+            {email.unsubscribe && !stopped && (
+              <Pressable style={styles.link} onPress={() => act('unsubscribe')}>
+                <Text style={[styles.linktext, styles.warn]}>unsubscribe</Text>
+              </Pressable>
+            )}
+            <Pressable style={styles.link} onPress={() => setOpen(false)}>
+              <Text style={styles.linktext}>close</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.subject}>{email.subject}</Text>
+          <Text style={[styles.muted, styles.when]}>
+            {day(email.date)} · {count(email.like)} from this sender
+          </Text>
+          <Body email={email} open />
+        </View>
+        <View style={styles.actions}>
+          {(['delete', 'archive', 'folder', 'keep'] as const).map((action) => {
+            const Icon = icons[action]
+            return (
+              <Pressable
+                key={action}
+                style={[styles.action, { backgroundColor: colors[action] }]}
+                onPress={() => act(action)}
+              >
+                <Icon size={20} color={colors.background} />
+                <Text style={[styles.chiptext, styles.dark]}>{action}</Text>
+              </Pressable>
+            )
+          })}
+        </View>
+      </View>
+    )
   return (
     <>
       <Stage
@@ -66,7 +109,34 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
         onSwipe={act}
         onTap={() => setOpen(true)}
       >
-        <Letter email={email} stopped={stopped} />
+        <View style={styles.letter}>
+          <View style={styles.row}>
+            <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
+              {email.from}
+            </Text>
+            <Text style={styles.muted}>{day(email.date)}</Text>
+          </View>
+          <Text style={styles.subject} numberOfLines={3}>
+            {email.subject}
+          </Text>
+          <View style={styles.row}>
+            {stopped && (
+              <View style={[styles.chip, styles.stamp]}>
+                <Check size={12} color={colors.background} strokeWidth={3} />
+                <Text style={[styles.chiptext, styles.dark]}>unsubscribed</Text>
+              </View>
+            )}
+            {email.like > 1 && (
+              <GestureDetector gesture={like}>
+                <View style={styles.chip}>
+                  <Text style={styles.chiptext}>{count(email.like)} like this</Text>
+                  <ChevronRight size={14} color={colors.text} strokeWidth={2.6} />
+                </View>
+              </GestureDetector>
+            )}
+          </View>
+          <Body email={email} />
+        </View>
       </Stage>
       {last && last.id !== undone && (
         <Undo
@@ -79,95 +149,6 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
         />
       )}
     </>
-  )
-}
-
-function Letter({ email, stopped }: { email: Email; stopped: boolean }) {
-  const like = useTapGesture({
-    runOnJS: true,
-    onActivate: () => router.push({ pathname: '/cleanup/new', params: { from: email.from } }),
-  })
-  return (
-    <View style={styles.letter}>
-      <View style={styles.row}>
-        <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
-          {email.from}
-        </Text>
-        <Text style={styles.muted}>{day(email.date)}</Text>
-      </View>
-      <Text style={styles.subject} numberOfLines={3}>
-        {email.subject}
-      </Text>
-      <View style={styles.row}>
-        {stopped && (
-          <View style={[styles.chip, styles.stamp]}>
-            <Check size={12} color={colors.background} strokeWidth={3} />
-            <Text style={[styles.chiptext, styles.dark]}>unsubscribed</Text>
-          </View>
-        )}
-        {email.like > 1 && (
-          <GestureDetector gesture={like}>
-            <View style={styles.chip}>
-              <Text style={styles.chiptext}>{count(email.like)} like this</Text>
-              <ChevronRight size={14} color={colors.text} strokeWidth={2.6} />
-            </View>
-          </GestureDetector>
-        )}
-      </View>
-      <Body email={email} />
-    </View>
-  )
-}
-
-function Reader({
-  email,
-  stopped,
-  onAct,
-  onClose,
-}: {
-  email: Email
-  stopped: boolean
-  onAct: (action: Action) => void
-  onClose: () => void
-}) {
-  return (
-    <View style={[styles.screen, styles.reader]}>
-      <View style={styles.sheet}>
-        <View style={styles.row}>
-          <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
-            {email.from}
-          </Text>
-          {email.unsubscribe && !stopped && (
-            <Pressable style={styles.link} onPress={() => onAct('unsubscribe')}>
-              <Text style={[styles.linktext, styles.warn]}>unsubscribe</Text>
-            </Pressable>
-          )}
-          <Pressable style={styles.link} onPress={onClose}>
-            <Text style={styles.linktext}>close</Text>
-          </Pressable>
-        </View>
-        <Text style={styles.subject}>{email.subject}</Text>
-        <Text style={[styles.muted, styles.when]}>
-          {day(email.date)} · {count(email.like)} from this sender
-        </Text>
-        <Body email={email} open />
-      </View>
-      <View style={styles.actions}>
-        {(['delete', 'archive', 'folder', 'keep'] as const).map((action) => {
-          const Icon = icons[action]
-          return (
-            <Pressable
-              key={action}
-              style={[styles.action, { backgroundColor: colors[action] }]}
-              onPress={() => onAct(action)}
-            >
-              <Icon size={20} color={colors.background} />
-              <Text style={[styles.chiptext, styles.dark]}>{action}</Text>
-            </Pressable>
-          )
-        })}
-      </View>
-    </View>
   )
 }
 
@@ -210,13 +191,7 @@ function Undo({ swipe, onUndo }: { swipe: Swiped; onUndo: () => void }) {
 }
 
 const styles = StyleSheet.create((theme, rt) => ({
-  screen: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    backgroundColor: theme.colors.background,
-  },
+  screen: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
   letter: { flex: 1, gap: 10, paddingTop: 20 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20 },
   grow: { flex: 1 },

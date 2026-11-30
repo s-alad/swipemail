@@ -36,13 +36,13 @@ export function Conditions({
             ) : (
               <TextInput
                 style={[styles.value, styles.grow]}
-                value={typeof value === 'string' ? value : value.join(', ')}
-                onChangeText={(text) => onChange({ ...rule, [key]: key === 'from' ? text : text.split(/,\s*/) })}
+                value={typeof value === 'string' ? value : value.join(',')}
+                onChangeText={(text) => onChange({ ...rule, [key]: key === 'from' ? text : text.split(',') })}
                 placeholder={key === 'from' ? 'address or domain' : 'words, with commas between'}
                 placeholderTextColor={colors.muted}
                 autoCapitalize="none"
                 autoCorrect={false}
-                autoFocus={!value.length || value[0] === ''}
+                autoFocus={!value[0]}
               />
             )}
             <Pressable style={styles.drop} onPress={() => onChange({ ...rule, [key]: undefined })}>

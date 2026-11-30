@@ -204,23 +204,6 @@ export const Tick = ({ on, color = colors.folder }: { on: boolean; color?: strin
   </View>
 )
 
-export const Choice = ({
-  label,
-  on,
-  color,
-  onPress,
-}: {
-  label: string
-  on: boolean
-  color?: string
-  onPress: () => void
-}) => (
-  <Pressable style={styles.choice} onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
-    <Tick on={on} color={color} />
-    <Text style={styles.choicetext}>{label}</Text>
-  </Pressable>
-)
-
 export const Stat = ({
   color,
   label,
@@ -234,7 +217,7 @@ export const Stat = ({
 }) => (
   <View style={styles.stat}>
     <View style={[styles.dot, { backgroundColor: color }]} />
-    <Text style={[styles.statname, muted && styles.muted]}>{label}</Text>
+    <Text style={[styles.name, muted && styles.muted]}>{label}</Text>
     <Text style={[styles.statvalue, muted && styles.muted]}>{count(value)}</Text>
   </View>
 )
@@ -282,7 +265,7 @@ export function Find({
 }) {
   return (
     <View style={styles.find}>
-      <View style={styles.field}>
+      <View style={[styles.pill, styles.field]}>
         <Search size={18} color={colors.muted} />
         <TextInput
           style={styles.input}
@@ -295,7 +278,7 @@ export function Find({
         />
       </View>
       {onNew && (
-        <Pressable style={styles.new} onPress={onNew}>
+        <Pressable style={[styles.pill, styles.new]} onPress={onNew}>
           <Plus size={16} color={colors.text} />
           <Text style={styles.newtext}>new folder</Text>
         </Pressable>
@@ -326,7 +309,7 @@ export function FolderRow({
   const parts = name.split('/')
   return (
     <View style={[styles.folder, { paddingLeft: depth * 24 }]}>
-      <Pressable style={styles.toggle} disabled={!onToggle} onPress={onToggle}>
+      <Pressable style={styles.back} disabled={!onToggle} onPress={onToggle}>
         {onToggle &&
           (open ? <ChevronDown size={16} color={colors.muted} /> : <ChevronRight size={16} color={colors.muted} />)}
       </Pressable>
@@ -344,30 +327,29 @@ export function FolderRow({
 
 export function Tree({
   folders,
-  find = '',
+  find,
   right,
   onPress,
   onAdd,
 }: {
   folders: Folder[]
-  find?: string
+  find: string
   right: (folder: Folder) => ReactNode
   onPress: (folder: Folder) => void
   onAdd?: (folder: Folder) => void
 }) {
   const [open, setOpen] = useState<string[]>([])
-  const key = (folder: Folder) => folder.name.replaceAll('/', '\u0000')
+  const key = (folder: Folder) => folder.name.replaceAll('/', '\t')
   return folders
     .toSorted((a, b) => key(a).localeCompare(key(b)))
     .map((folder) => {
       const above = folders.filter((other) => folder.name.startsWith(`${other.name}/`))
-      const parent = Math.max(0, ...above.map((other) => other.name.length + 1))
       if (find ? !folder.name.toLowerCase().includes(find.toLowerCase()) : above.some((a) => !open.includes(a.id)))
         return null
       return (
         <Fragment key={folder.id}>
           <FolderRow
-            name={find ? folder.name : folder.name.slice(parent)}
+            name={find ? folder.name : folder.name.slice(Math.max(0, ...above.map((other) => other.name.length + 1)))}
             depth={find ? 0 : above.length}
             open={open.includes(folder.id)}
             right={right(folder)}
@@ -395,7 +377,6 @@ const styles = StyleSheet.create((theme, rt) => ({
     paddingHorizontal: 20,
     paddingTop: rt.insets.top + 9,
     paddingBottom: Math.max(rt.insets.bottom, rt.insets.ime) + 12,
-    backgroundColor: theme.colors.background,
   },
   bar: { flexDirection: 'row', alignItems: 'center', height: 44 },
   back: { width: 44, height: 44, marginLeft: -14, alignItems: 'center', justifyContent: 'center' },
@@ -414,14 +395,7 @@ const styles = StyleSheet.create((theme, rt) => ({
   off: { opacity: 0.4 },
   label: { fontSize: 17, fontWeight: '800' },
   light: { fontSize: 15, fontWeight: '700' },
-  tabs: {
-    flexDirection: 'row',
-    gap: 4,
-    height: 52,
-    padding: 4,
-    borderRadius: 14,
-    backgroundColor: theme.colors.card,
-  },
+  tabs: { flexDirection: 'row', gap: 4, height: 52, padding: 4, borderRadius: 14, backgroundColor: theme.colors.card },
   tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 10 },
   tabtext: { fontSize: 15, fontWeight: '700', color: theme.colors.soft },
   dark: { color: theme.colors.background },
@@ -469,36 +443,23 @@ const styles = StyleSheet.create((theme, rt) => ({
     borderColor: theme.colors.faint,
     borderRadius: 7,
   },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44 },
-  choicetext: { flex: 1, fontSize: 14, color: theme.colors.text },
   stat: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 44 },
   dot: { width: 14, height: 14, borderRadius: 4 },
-  statname: { flex: 1, fontSize: 16, fontWeight: '600', color: theme.colors.text },
   statvalue: { fontSize: 16, fontWeight: '600', color: theme.colors.text },
   find: { flexDirection: 'row', gap: 8 },
-  field: {
-    flex: 1,
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
     height: 48,
     paddingHorizontal: 14,
     borderRadius: 14,
     backgroundColor: theme.colors.card,
   },
+  field: { flex: 1, gap: 10 },
   input: { flex: 1, minWidth: 0, padding: 0, fontSize: 16, color: theme.colors.text },
-  new: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 48,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    backgroundColor: theme.colors.card,
-  },
+  new: { gap: 6 },
   newtext: { fontSize: 15, fontWeight: '700', color: theme.colors.text },
   folder: { flexDirection: 'row', alignItems: 'center', height: 46 },
-  toggle: { width: 44, height: 44, marginLeft: -14, alignItems: 'center', justifyContent: 'center' },
   entry: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, height: 46 },
   name: { flex: 1, fontSize: 16, fontWeight: '600', color: theme.colors.text },
   parents: { fontWeight: '400', color: theme.colors.muted },

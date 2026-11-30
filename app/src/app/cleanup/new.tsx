@@ -50,6 +50,4 @@ export default function New() {
   )
 }
 
-const styles = StyleSheet.create({
-  rule: { gap: 8, marginVertical: 16 },
-})
+const styles = StyleSheet.create({ rule: { gap: 8, marginVertical: 16 } })

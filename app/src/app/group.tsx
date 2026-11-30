@@ -85,7 +85,6 @@ const styles = StyleSheet.create((theme, rt) => ({
     paddingTop: rt.insets.top + 9,
     paddingHorizontal: 12,
     paddingBottom: rt.insets.bottom + 12,
-    backgroundColor: theme.colors.background,
   },
   sheet: {
     flex: 1,

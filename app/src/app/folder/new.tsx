@@ -10,7 +10,7 @@ import { Button, count, Find, path, Screen, Title, Tree } from '../../ui'
 import { colors } from '../../theme'
 
 export default function New() {
-  const params = useLocalSearchParams<{ id?: string; run?: string; inside?: string }>()
+  const params = useLocalSearchParams<{ id?: string; run?: string; picked?: string; inside?: string }>()
   const cache = useQueryClient()
   const swipe = useSwipe()
   const sweep = useSweep()
@@ -29,8 +29,9 @@ export default function New() {
       parseResponse(client.folders.$post({ json: { name: [parent, ...parts].filter(Boolean).join('/') } })),
     onSuccess: ({ id }) => {
       cache.invalidateQueries({ queryKey: folders.queryKey })
-      if (email) swipe.mutate({ email, action: 'folder', folders: [id] })
-      if (run) sweep.mutate({ ...run, folders: [id] })
+      const into: string[] = [...JSON.parse(params.picked ?? '[]'), id]
+      if (email) swipe.mutate({ email, action: 'folder', folders: into })
+      if (run) sweep.mutate({ ...run, folders: into })
       return email || run ? router.dismissAll() : router.back()
     },
   })
@@ -114,14 +115,7 @@ const styles = StyleSheet.create((theme) => ({
   gap: { marginTop: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 48, paddingHorizontal: 16 },
   soft: { flex: 1, fontSize: 16, fontWeight: '600', color: theme.colors.soft },
-  name: {
-    flex: 1,
-    minWidth: 0,
-    padding: 0,
-    fontSize: 17,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
+  name: { flex: 1, minWidth: 0, padding: 0, fontSize: 17, fontWeight: '600', color: theme.colors.text },
   drop: { width: 40, height: 44, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
   field: {
     flexDirection: 'row',

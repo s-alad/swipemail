@@ -29,7 +29,7 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
     await next()
   })
   .get('/mail', async (c) => {
-    const [user, api] = [c.get('user'), c.get('api')]
+    const { user, api } = c.var
     const skip = await kept(user)
     const emails = await Promise.all(
       (await gmail.find(api, { labelIds: ['INBOX'] }, skip, 20)).map((id) => gmail.read(api, id)),
@@ -59,9 +59,9 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
     async (c) => {
       const { id, action } = c.req.valid('param')
       const { folders } = c.req.valid('json')
-      const open = action === 'unsubscribe' ? await gmail.unsubscribe(c.get('api'), id) : null
-      await gmail.move(c.get('api'), [id], action, folders)
-      await db.insert(swipe).values({ userId: c.get('user'), emailId: id, action, folders })
+      const open = action === 'unsubscribe' ? await gmail.unsubscribe(c.var.api, id) : null
+      await gmail.move(c.var.api, [id], action, folders)
+      await db.insert(swipe).values({ userId: c.var.user, emailId: id, action, folders })
       return c.json({ open })
     },
   )
@@ -69,32 +69,34 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
     const [last] = await db
       .select()
       .from(swipe)
-      .where(and(single(c.get('user')), eq(swipe.emailId, c.req.param('id'))))
-    await gmail.move(c.get('api'), [last.emailId], last.action, last.folders, true)
+      .where(and(single(c.var.user), eq(swipe.emailId, c.req.param('id'))))
+    await gmail.move(c.var.api, [last.emailId], last.action, last.folders, true)
     await db.delete(swipe).where(eq(swipe.id, last.id))
     return c.body(null, 204)
   })
-  .get('/folders', async (c) => c.json(await gmail.folders(c.get('api'))))
+  .get('/folders', async (c) => c.json(await gmail.folders(c.var.api)))
   .get('/folders/suggested', zValidator('query', z.object({ from: z.string() })), async (c) => {
     const { from } = c.req.valid('query')
     const { rows } = await db.execute<{ id: string; same: boolean }>(sql`
       select folder as id, bool_or(e."from" = ${from}) as same
       from swipe s join email e on e.user_id = s.user_id and e.id = s.email_id, unnest(s.folders) folder
-      where s.user_id = ${c.get('user')}
+      where s.user_id = ${c.var.user}
       group by folder
       order by same desc, bool_or(e.domain = split_part(${from}, '@', 2)) desc, max(s.created_at) desc
       limit 20`)
     return c.json(rows)
   })
   .post('/folders', zValidator('json', z.object({ name: z.string().min(1) })), async (c) =>
-    c.json({ id: await gmail.folder(c.get('api'), c.req.valid('json').name) }),
+    c.json({ id: await gmail.folder(c.var.api, c.req.valid('json').name) }),
   )
   .put('/folders/:id/rule', zValidator('json', z.object({ rule: rule.nullable() })), async (c) => {
-    await gmail.setRule(c.get('api'), c.req.param('id'), c.req.valid('json').rule)
+    const { rule } = c.req.valid('json')
+    await gmail.stop(c.var.api, c.req.param('id'))
+    if (rule) await gmail.send(c.var.api, c.req.param('id'), rule)
     return c.body(null, 204)
   })
   .get('/cleanups', async (c) => {
-    const [user, api] = [c.get('user'), c.get('api')]
+    const { user, api } = c.var
     const skip = await kept(user)
     const counted = await Promise.all(
       (await suggest(user)).map(async (s) => ({
@@ -135,7 +137,7 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       }),
     ),
     async (c) => {
-      const [user, api, body] = [c.get('user'), c.get('api'), c.req.valid('json')]
+      const [{ user, api }, body] = [c.var, c.req.valid('json')]
       await db
         .delete(cleanup)
         .where(
@@ -157,19 +159,19 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
         from unnest(${sql.param(ids)}::text[]) with ordinality as found (email_id, position)
         order by position`)
       await gmail.move(api, ids, body.action, body.folders)
-      if (body.future) await Promise.all(body.folders.map((folder) => gmail.setRule(api, folder, body.rule)))
+      if (body.future) await Promise.all(body.folders.map((folder) => gmail.send(api, folder, body.rule)))
       if (!body.unsubscribe || !ids.length) return c.json({ open: null })
       await db.insert(swipe).values({ userId: user, emailId: ids[0], action: 'unsubscribe' })
       return c.json({ open: await gmail.unsubscribe(api, ids[0]) })
     },
   )
   .delete('/cleanups/:id', zValidator('param', z.object({ id: z.coerce.number() })), async (c) => {
-    const [user, { id }] = [c.get('user'), c.req.valid('param')]
+    const [user, { id }] = [c.var.user, c.req.valid('param')]
     const [done] = await db
       .select()
       .from(cleanup)
       .where(and(eq(cleanup.userId, user), eq(cleanup.id, id)))
-    await gmail.move(c.get('api'), await sorted(id), done.action, done.folders, true)
+    await gmail.move(c.var.api, await sorted(id), done.action, done.folders, true)
     await db.delete(cleanup).where(eq(cleanup.id, id))
     return c.body(null, 204)
   })
@@ -189,12 +191,12 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       }),
     ),
     async (c) => {
-      const [api, { offset, ...by }] = [c.get('api'), c.req.valid('query')]
+      const [api, { offset, ...by }] = [c.var.api, c.req.valid('query')]
       const ids = by.cleanup
         ? await sorted(by.cleanup)
         : by.folder
           ? await gmail.find(api, { labelIds: [by.folder] }, undefined, offset + 20)
-          : await gmail.find(api, { q: gmail.search(by.rule ?? {}) }, await kept(c.get('user')))
+          : await gmail.find(api, { q: gmail.search(by.rule ?? {}) }, await kept(c.var.user))
       const page = (list: string[]) => Promise.all(list.map((id) => gmail.meta(api, id)))
       return c.json({
         count: ids.length,
@@ -214,7 +216,7 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       from (
         select action, cleanup_id, 1 + count(*) filter (where cleanup_id is null and action <> 'unsubscribe')
           over (order by id rows between unbounded preceding and 1 preceding) / 100 as round
-        from swipe where user_id = ${c.get('user')}
+        from swipe where user_id = ${c.var.user}
       ) rounds
       group by round, action
       order by round desc`)
@@ -235,12 +237,8 @@ async function kept(user: string) {
   return new Set(rows.map((row) => row.id))
 }
 
-async function sorted(cleanupId: number) {
-  const rows = await db
-    .select({ id: swipe.emailId })
-    .from(swipe)
-    .where(eq(swipe.cleanupId, cleanupId))
-    .orderBy(swipe.id)
+async function sorted(id: number) {
+  const rows = await db.select({ id: swipe.emailId }).from(swipe).where(eq(swipe.cleanupId, id)).orderBy(swipe.id)
   return rows.map((row) => row.id)
 }
 

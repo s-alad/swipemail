@@ -16,29 +16,17 @@ import {
   Undo2,
   WifiOff,
 } from 'lucide-react-native'
-import { folders, group, progress, useSweep, type Cleanups, type Sweep } from './api'
+import { auth, folders, group, progress, useSweep, type Cleanups, type Sweep } from './api'
 import { Header, sorts, Stage, type Head } from './stage'
-import { Button, cap, Chips, Choice, count, evidence, Quad, Sample, Stats, verb, where } from './ui'
+import { Button, cap, Chips, count, evidence, Quad, Sample, Stats, Tick, verb, where } from './ui'
 import { colors } from './theme'
 
 const arrows = { delete: ArrowLeft, keep: ArrowRight, archive: ArrowUp, folder: ArrowDown, unsubscribe: ArrowDownLeft }
 
 const lessons = [
-  {
-    action: 'delete',
-    title: 'Swipe left to delete',
-    text: "It goes to Gmail's trash and stays there for 30 days.",
-  },
-  {
-    action: 'keep',
-    title: 'Swipe right to keep',
-    text: "It stays in your inbox and won't come up again.",
-  },
-  {
-    action: 'archive',
-    title: 'Swipe up to archive',
-    text: 'It leaves your inbox but stays in Gmail, under All Mail.',
-  },
+  { action: 'delete', title: 'Swipe left to delete', text: "It goes to Gmail's trash and stays there for 30 days." },
+  { action: 'keep', title: 'Swipe right to keep', text: "It stays in your inbox and won't come up again." },
+  { action: 'archive', title: 'Swipe up to archive', text: 'It leaves your inbox but stays in Gmail, under All Mail.' },
   {
     action: 'folder',
     title: 'Swipe down to file it',
@@ -162,12 +150,17 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
         />
         <View style={styles.grow} />
         {(filing || bulk.unsubscribe) && (
-          <Choice
-            label={filing ? 'Send new mail like this here too' : 'Unsubscribe from this sender too'}
-            on={extra}
-            color={colors[bulk.action]}
+          <Pressable
+            style={styles.choice}
             onPress={() => setExtra(!extra)}
-          />
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: extra }}
+          >
+            <Tick on={extra} color={colors[bulk.action]} />
+            <Text style={styles.choicetext}>
+              {filing ? 'Send new mail like this here too' : 'Unsubscribe from this sender too'}
+            </Text>
+          </Pressable>
         )}
         <View style={styles.buttons}>
           <View style={styles.grow}>
@@ -240,18 +233,15 @@ export function Offline({ onRetry }: { onRetry: () => void }) {
       <Text style={[styles.big, styles.gap]}>Can't reach Gmail</Text>
       <View style={styles.grow} />
       <Button label="try again" onPress={onRetry} />
+      <Pressable style={styles.skip} onPress={() => auth.signOut()}>
+        <Text style={styles.text}>sign out</Text>
+      </Pressable>
     </View>
   )
 }
 
 const styles = StyleSheet.create((theme, rt) => ({
-  screen: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    backgroundColor: theme.colors.background,
-  },
+  screen: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
   padded: { flex: 1, paddingHorizontal: 28, paddingTop: rt.insets.top + 56, paddingBottom: rt.insets.bottom + 28 },
   grow: { flex: 1 },
   wide: { flex: 2 },
@@ -296,6 +286,8 @@ const styles = StyleSheet.create((theme, rt) => ({
   },
   targettext: { flex: 1, fontSize: 15, fontWeight: '600', color: theme.colors.text },
   evidence: { marginTop: 10, fontSize: 15, lineHeight: 22, color: theme.colors.soft },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44 },
+  choicetext: { flex: 1, fontSize: 14, color: theme.colors.text },
   buttons: { flexDirection: 'row', gap: 8, marginTop: 4 },
   logo: { width: 132, height: 132, overflow: 'hidden', borderRadius: 34 },
   done: {

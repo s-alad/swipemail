@@ -32,8 +32,7 @@ export const client = hc<AppType>(url, {
 })
 
 export type { Rule }
-export type Mail = InferResponseType<typeof client.mail.$get, 200>
-export type Email = Mail['emails'][number]
+export type Email = InferResponseType<typeof client.mail.$get, 200>['emails'][number]
 export type Action = InferRequestType<(typeof client.mail)[':id'][':action']['$post']>['param']['action']
 export type Folder = InferResponseType<typeof client.folders.$get, 200>[number]
 export type Progress = InferResponseType<typeof client.progress.$get, 200>
@@ -47,7 +46,11 @@ export const mail = queryOptions({
   staleTime: Infinity,
 })
 export const folders = queryOptions({ queryKey: ['folders'], queryFn: () => parseResponse(client.folders.$get()) })
-export const cleanups = queryOptions({ queryKey: ['cleanups'], queryFn: () => parseResponse(client.cleanups.$get()) })
+export const cleanups = queryOptions({
+  queryKey: ['cleanups'],
+  queryFn: () => parseResponse(client.cleanups.$get()),
+  staleTime: Infinity,
+})
 export const progress = queryOptions({ queryKey: ['progress'], queryFn: () => parseResponse(client.progress.$get()) })
 
 export const group = (by: { rule?: Rule; cleanup?: number; folder?: string }) =>
@@ -89,7 +92,11 @@ export function useSwipe() {
     onError: (_, { email, action }) => action !== 'unsubscribe' && shift(cache, email, -1),
     onSuccess: ({ open }) => open && Linking.openURL(open),
     onSettled: () =>
-      cache.isMutating() === 1 && !cache.getQueryData(mail.queryKey)?.emails.length && cache.invalidateQueries(),
+      cache.invalidateQueries(
+        cache.isMutating() === 1 && !cache.getQueryData(mail.queryKey)?.emails.length
+          ? {}
+          : { queryKey: progress.queryKey },
+      ),
     retry: 2,
   })
 }

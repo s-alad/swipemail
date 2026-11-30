@@ -18,7 +18,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { StyleSheet } from 'react-native-unistyles'
 import { Archive, BellOff, Check, Folder, Trash2 } from 'lucide-react-native'
 import { cleanups, type Action } from './api'
-import { Badge, count, Quad } from './ui'
+import { Badge, count, Quad, verb } from './ui'
 import { colors } from './theme'
 
 const zones = ['keep', null, 'folder', 'unsubscribe', 'delete', null, 'archive', null] as const
@@ -33,8 +33,7 @@ const sector = (x: number, y: number) => {
   return (Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8
 }
 
-const word = (action: Action, all?: boolean) =>
-  all ? `${action === 'folder' ? 'FILE' : action.toUpperCase()} ALL` : action.toUpperCase()
+const word = (action: Action, all?: boolean) => (all ? `${verb(action)} all` : action).toUpperCase()
 
 export const sorts = ['keep', 'delete', 'archive', 'folder'] as const
 
@@ -53,7 +52,7 @@ type Props<T extends Action> = {
 
 export function Stage<T extends Action>({ id, ...props }: Props<T> & { id: string }) {
   const [size, setSize] = useState({ width: 0, height: 0 })
-  const ink = (action: Action) => (!props.lit || props.lit === action ? styles.inkdark : styles.inklight)
+  const ink = (action: Action) => ({ color: !props.lit || props.lit === action ? colors.background : colors.text })
   return (
     <View style={styles.screen}>
       <Header {...props.head} />
@@ -128,7 +127,7 @@ function Swipe<T extends Action>({ head, reach, hold = [], all, onSwipe, onTap, 
       oy.set(withSpring(0, bounce))
     },
   })
-  const tap = useTapGesture({ enabled: !!onTap, runOnJS: true, onActivate: () => onTap?.() })
+  const tap = useTapGesture({ enabled: !!onTap, runOnJS: true, onActivate: onTap })
 
   const paint = useAnimatedStyle(() => ({
     backgroundColor: colors[zones[hover.get()] ?? 'keep'],
@@ -221,14 +220,7 @@ export function Header({ left, note, part = 0, bare, dark }: Head & { dark?: boo
 }
 
 const styles = StyleSheet.create((theme, rt) => ({
-  screen: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    overflow: 'hidden',
-    backgroundColor: theme.colors.background,
-  },
+  screen: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', overflow: 'hidden' },
   header: { gap: 12, height: 88, marginTop: rt.insets.top + 9, paddingHorizontal: 20 },
   top: { flexDirection: 'row', alignItems: 'baseline', gap: 8, height: 44 },
   left: { fontSize: 36, lineHeight: 44, fontWeight: '900', letterSpacing: -0.72 },
@@ -261,8 +253,6 @@ const styles = StyleSheet.create((theme, rt) => ({
   },
   faded: { backgroundColor: '#473408' },
   edge: { fontSize: 12, fontWeight: '800', letterSpacing: 1, textAlign: 'center' },
-  inkdark: { color: theme.colors.background },
-  inklight: { color: theme.colors.text },
   up: { position: 'absolute', top: 0, left: 0, right: 0, lineHeight: 28 },
   down: { position: 'absolute', bottom: 0, left: 0, right: 0, lineHeight: 62 },
   side: { position: 'absolute', top: 0, bottom: 0, width: 28, alignItems: 'center', justifyContent: 'center' },

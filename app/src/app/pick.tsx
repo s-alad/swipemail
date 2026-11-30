@@ -6,7 +6,7 @@ import { parseResponse } from 'hono/client'
 import { StyleSheet } from 'react-native-unistyles'
 import { ChevronDown } from 'lucide-react-native'
 import { client, folders, mail, useSweep, useSwipe, type Folder, type Sweep } from '../api'
-import { Button, count, Find, FolderRow, path, Screen, Tick, Tree } from '../ui'
+import { Button, count, Find, FolderRow, Screen, Tick, Tree, where } from '../ui'
 import { colors } from '../theme'
 
 export default function Pick() {
@@ -27,14 +27,17 @@ export default function Pick() {
   const [more, setMore] = useState(false)
   const [picked, setPicked] = useState<string[]>()
   const chosen = picked ?? (suggested[0]?.same ? [suggested[0].id] : [])
-  const names = all.filter((folder) => chosen.includes(folder.id)).map((folder) => path(folder.name))
   const tick = ({ id }: Folder) => <Tick on={chosen.includes(id)} />
   const toggle = ({ id }: Folder) =>
     setPicked(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id])
   return (
     <Screen back="back to sorting">
       <View style={styles.find}>
-        <Find value={find} onChange={setFind} onNew={() => router.push({ pathname: '/folder/new', params })} />
+        <Find
+          value={find}
+          onChange={setFind}
+          onNew={() => router.push({ pathname: '/folder/new', params: { ...params, picked: JSON.stringify(chosen) } })}
+        />
       </View>
       <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
         {!find && !!suggested.length && (
@@ -54,9 +57,9 @@ export default function Pick() {
         )}
         <Tree folders={all} find={find} right={tick} onPress={toggle} />
       </ScrollView>
-      {!!names.length && (
+      {!!chosen.length && (
         <Button
-          label={`file ${run ? `${count(Number(params.count))} ` : ''}in ${names.length === 1 ? names[0] : `${names.length} folders`}`}
+          label={`file ${run ? `${count(Number(params.count))} ` : ''}in ${chosen.length === 1 ? where(chosen, all) : `${chosen.length} folders`}`}
           color={colors.folder}
           onPress={() => {
             if (email) swipe.mutate({ email, action: 'folder', folders: chosen })

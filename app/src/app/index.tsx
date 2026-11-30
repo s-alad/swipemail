@@ -40,7 +40,6 @@ const styles = StyleSheet.create((theme, rt) => ({
     paddingHorizontal: 28,
     paddingTop: rt.insets.top + 73,
     paddingBottom: rt.insets.bottom + 28,
-    backgroundColor: theme.colors.background,
   },
   logo: { alignSelf: 'center', width: 220, height: 220, overflow: 'hidden', borderRadius: 52 },
   card: {

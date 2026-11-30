@@ -164,14 +164,15 @@ export async function folder(api: Api, name: string) {
   return ids.at(-1)!
 }
 
-export async function setRule(api: Api, folder: string, rule: Rule | null) {
+export const send = (api: Api, folder: string, rule: Rule) =>
+  api.users.settings.filters.create({
+    userId,
+    requestBody: { criteria: criteria(rule), action: { addLabelIds: [folder], removeLabelIds: ['INBOX'] } },
+  })
+
+export async function stop(api: Api, folder: string) {
   const old = filing((await api.users.settings.filters.list({ userId })).data, folder)
   if (old) await api.users.settings.filters.delete({ userId, id: old.id! })
-  if (rule)
-    await api.users.settings.filters.create({
-      userId,
-      requestBody: { criteria: criteria(rule), action: { addLabelIds: [folder], removeLabelIds: ['INBOX'] } },
-    })
 }
 
 const header = (data: gmail_v1.Schema$Message, name: string) =>
@@ -185,4 +186,7 @@ const criteria = ({ from, subject, not }: Rule) => ({ from, query: has(subject),
 const has = (words?: string[]) =>
   words?.length ? `subject:(${words.map((word) => `"${word}"`).join(' OR ')})` : undefined
 
-const quoted = (query?: string | null) => [...(query ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1])
+const quoted = (query?: string | null) => {
+  const words = [...(query ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1])
+  return words.length ? words : undefined
+}

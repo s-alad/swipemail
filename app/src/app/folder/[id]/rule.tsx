@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { client, folders, type Rule } from '../../../api'
 import { Conditions } from '../../../conditions'
-import { Button, clean, conditions, path, Screen, Title } from '../../../ui'
+import { Button, clean, path, Screen, Title } from '../../../ui'
 import { colors } from '../../../theme'
 
 export default function Rules() {
@@ -26,7 +26,14 @@ export default function Rules() {
     <Screen
       back={path(folder.name)}
       right={
-        <Text style={styles.done} onPress={() => save.mutate(conditions(clean(rule)).length ? clean(rule) : null)}>
+        <Text
+          style={styles.done}
+          onPress={() => {
+            if (!draft) return router.back()
+            const next = clean(draft)
+            save.mutate(next.from || next.subject ? next : null)
+          }}
+        >
           done
         </Text>
       }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router } from 'expo-router'
 import { useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { Archive, ChevronRight, Plus, Trash2 } from 'lucide-react-native'
@@ -29,8 +29,7 @@ const tabs = ['progress', 'folders', 'cleanups'] as const
 const sum = (rows: { count: number }[]) => rows.reduce((n, row) => n + row.count, 0)
 
 export default function Hub() {
-  const params = useLocalSearchParams<{ tab?: (typeof tabs)[number] }>()
-  const [tab, setTab] = useState(params.tab ?? 'progress')
+  const [tab, setTab] = useState<(typeof tabs)[number]>('progress')
   const waiting = useQuery(cleanups).data?.suggested.length
   return (
     <Screen back="back to sorting">

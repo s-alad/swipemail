@@ -14,7 +14,7 @@ export const rule = z
     not: words,
     older: z.enum(['1m', '6m', '1y']).optional(),
   })
-  .refine((rule) => Object.values(rule).some(Boolean))
+  .refine(({ not, ...rule }) => Object.values(rule).some(Boolean))
 export type Rule = z.infer<typeof rule>
 
 export const email = pgTable(
