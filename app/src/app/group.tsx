@@ -1,6 +1,6 @@
 import { FlatList, Pressable, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { Layers } from 'lucide-react-native'
 import { cleanups, group, rows, useSweep, type Row, type Rule, type Sweep } from '../api'
@@ -10,6 +10,7 @@ import { colors } from '../theme'
 export default function Group() {
   const params = useLocalSearchParams<{ rule?: string; cleanup?: string; run?: string }>()
   const sweep = useSweep()
+  const cache = useQueryClient()
   const run: Sweep | undefined = params.run && JSON.parse(params.run)
   const cleanup = params.cleanup ? +params.cleanup : undefined
   const done = useQuery(cleanups).data?.done.find((row) => row.id === cleanup)
@@ -17,6 +18,7 @@ export default function Group() {
   const page = useInfiniteQuery(group(cleanup ? { cleanup } : { rule })).data?.pages[0]
   if (!page) return <Loading />
   const { ids, count: total, since } = page
+  const chunks = Array.from({ length: Math.ceil(total / 20) }, (_, i) => ids.slice(i * 20, i * 20 + 20))
   const ink = run ? colors.background : colors.text
   return (
     <View style={styles.screen}>
@@ -40,10 +42,14 @@ export default function Group() {
         </View>
         <FlatList
           contentContainerStyle={styles.list}
-          data={ids}
+          data={ids.map((id, i) => ({ id, pages: chunks.slice(Math.floor(i / 20), Math.floor(i / 20) + 2) }))}
           windowSize={5}
           getItemLayout={(_, index) => ({ length: tall, offset: tall * index, index })}
-          renderItem={({ index }) => <Line ids={ids} index={index} first={page.emails} />}
+          viewabilityConfig={{ minimumViewTime: 250, itemVisiblePercentThreshold: 0 }}
+          onViewableItemsChanged={({ viewableItems }) =>
+            viewableItems.forEach(({ item }) => item.pages.forEach((ids: string[]) => cache.prefetchQuery(rows(ids))))
+          }
+          renderItem={({ item, index }) => <Line ids={item.pages[0]} index={index} first={page.emails} />}
         />
       </View>
       {run && (
@@ -77,8 +83,7 @@ export default function Group() {
 }
 
 function Line({ ids, index, first }: { ids: string[]; index: number; first: Row[] }) {
-  const start = index - (index % 20)
-  const page = useQuery({ ...rows(ids.slice(start, start + 20)), initialData: start ? undefined : first }).data
+  const page = useQuery({ ...rows(ids), initialData: index < 20 ? first : undefined, enabled: false }).data
   return <Mail email={page?.[index % 20]} wide />
 }
 

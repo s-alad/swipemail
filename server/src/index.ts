@@ -215,8 +215,8 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       })
     },
   )
-  .get('/rows', zValidator('query', z.object({ ids: z.string() })), async (c) =>
-    c.json(await Promise.all(c.req.valid('query').ids.split(',').map((id) => gmail.meta(c.var.api, id)))),
+  .get('/rows', zValidator('query', z.object({ ids: z.string().transform((ids) => ids.split(',')) })), async (c) =>
+    c.json(await Promise.all(c.req.valid('query').ids.map((id) => gmail.meta(c.var.api, id)))),
   )
   .get('/progress', async (c) => {
     const { rows } = await db.execute<{
