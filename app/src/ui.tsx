@@ -340,8 +340,8 @@ export function Tree({
 }) {
   const [open, setOpen] = useState<string[]>([])
   const key = (folder: Folder) => folder.name.replaceAll('/', '\t')
-  return folders
-    .toSorted((a, b) => key(a).localeCompare(key(b)))
+  return [...folders]
+    .sort((a, b) => key(a).localeCompare(key(b)))
     .map((folder) => {
       const above = folders.filter((other) => folder.name.startsWith(`${other.name}/`))
       if (find ? !folder.name.toLowerCase().includes(find.toLowerCase()) : above.some((a) => !open.includes(a.id)))
