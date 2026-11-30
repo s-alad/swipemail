@@ -44,6 +44,7 @@ export const mail = queryOptions({
   queryKey: ['mail'],
   queryFn: () => parseResponse(client.mail.$get()),
   staleTime: Infinity,
+  refetchInterval: (query) => !query.state.data?.emails.length && 60000,
 })
 export const folders = queryOptions({ queryKey: ['folders'], queryFn: () => parseResponse(client.folders.$get()) })
 export const cleanups = queryOptions({
