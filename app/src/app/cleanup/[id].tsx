@@ -3,7 +3,8 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { cleanups, client, folders, group } from '../../api'
-import { Button, cap, Chips, count, past, Sample, Screen, Title, where } from '../../ui'
+import { Button, Chips, Sample, Screen, Title } from '../../ui'
+import { cap, count, past, where } from '../../util'
 import { colors } from '../../theme'
 
 export default function Done() {

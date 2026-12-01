@@ -1,0 +1,53 @@
+import type { Action, Cleanups, Folder, Rule } from './api'
+
+export const sorts = ['delete', 'archive', 'folder', 'keep'] as const
+
+export const sum = (rows: { count: number }[]) => rows.reduce((n, row) => n + row.count, 0)
+
+export const count = (n: number) => n.toLocaleString('en-US')
+
+export const day = (date: string) =>
+  new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+
+export const path = (name: string) => name.split('/').join(' / ')
+
+export const ages = { '1m': 'a month', '6m': '6 months', '1y': 'a year' }
+
+export const clean = ({ from, subject, not, older }: Rule): Rule => {
+  const words = (list?: string[]) => {
+    const kept = list?.map((word) => word.trim()).filter(Boolean)
+    return kept?.length ? kept : undefined
+  }
+  return { from: from?.trim() || undefined, subject: words(subject), not: words(not), older }
+}
+
+export const conditions = (rule: Rule) =>
+  [
+    rule.from && ['from', rule.from.includes('@') ? rule.from : `anyone at ${rule.from}`],
+    rule.subject?.length && ['subject has', rule.subject.join(' or ')],
+    rule.not?.length && ['unless subject has', rule.not.join(' or ')],
+    rule.older && ['older than', ages[rule.older]],
+  ].filter((pair) => !!pair)
+
+export const where = (ids: string[], folders: Folder[] = []) =>
+  ids.map((id) => path(folders.find((folder) => folder.id === id)?.name ?? '')).join(', ')
+
+export const phrase = (rule: Rule) =>
+  conditions(rule)
+    .map((pair) => pair.join(' '))
+    .join(', ')
+
+export const verb = (action: Action) => (action === 'folder' ? 'file' : action)
+
+export const past = {
+  delete: 'deleted',
+  archive: 'archived',
+  folder: 'filed',
+  keep: 'kept',
+  unsubscribe: 'unsubscribed',
+}
+
+export const cap = (text: string) => text[0].toUpperCase() + text.slice(1)
+
+export const evidence = ({ action, agreed, seen }: Cleanups['suggested'][number]) =>
+  `You ${past[action]} ${agreed === seen ? `all ${seen}` : `${agreed} of the ${seen}`} you've seen${action === 'folder' ? ' there' : ''}.`

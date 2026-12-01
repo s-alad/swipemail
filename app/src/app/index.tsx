@@ -4,6 +4,7 @@ import * as Linking from 'expo-linking'
 import { auth } from '../api'
 import { Deck } from '../deck'
 import { Button, Loading, Quad } from '../ui'
+import { page } from '../theme'
 
 export default function Index() {
   const { data, isPending } = auth.useSession()
@@ -33,10 +34,7 @@ export default function Index() {
 
 const styles = StyleSheet.create((theme, rt) => ({
   screen: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
+    ...page,
     paddingHorizontal: 28,
     paddingTop: rt.insets.top + 73,
     paddingBottom: rt.insets.bottom + 28,

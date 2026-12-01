@@ -17,9 +17,10 @@ import {
   WifiOff,
 } from 'lucide-react-native'
 import { auth, folders, group, progress, useSplit, useSweep, type Cleanups, type Split, type Sweep } from './api'
-import { Header, sorts, Stage, type Head } from './stage'
-import { Button, cap, Chips, count, evidence, path, Quad, Sample, Stats, Tick, verb, where } from './ui'
-import { colors } from './theme'
+import { Header, Stage, type Head } from './stage'
+import { Button, Chips, Quad, Sample, Stats, Tick } from './ui'
+import { cap, count, evidence, path, sorts, sum, verb, where } from './util'
+import { colors, page } from './theme'
 
 const arrows = {
   delete: ArrowLeft,
@@ -196,7 +197,7 @@ export function Splitting({ split, head, onLater }: { split: Split; head: Head; 
   const [future, setFuture] = useState(true)
   if (!folder) return null
   const parts = split.parts.filter((part) => !off.includes(part.from))
-  const rest = folder.total - parts.reduce((n, part) => n + part.count, 0)
+  const rest = folder.total - sum(parts)
   return (
     <Stage
       id={folder.id}
@@ -301,7 +302,7 @@ export function Round({ left, round, onNext }: { left: number; round: number; on
 
 export function CaughtUp() {
   const rows = useQuery(progress).data ?? []
-  const sorted = rows.filter((row) => row.action !== 'unsubscribe').reduce((n, row) => n + row.count, 0)
+  const sorted = sum(rows.filter((row) => row.action !== 'unsubscribe'))
   return (
     <View style={styles.screen}>
       <Header left={0} />
@@ -337,7 +338,7 @@ export function Offline({ onRetry }: { onRetry: () => void }) {
 }
 
 const styles = StyleSheet.create((theme, rt) => ({
-  screen: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
+  screen: { ...page },
   padded: { flex: 1, paddingHorizontal: 28, paddingTop: rt.insets.top + 56, paddingBottom: rt.insets.bottom + 28 },
   grow: { flex: 1 },
   wide: { flex: 2 },

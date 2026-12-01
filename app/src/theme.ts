@@ -16,6 +16,8 @@ export const colors = {
   unsubscribe: '#ffb300',
 }
 
+export const page = { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' } as const
+
 declare module 'react-native-unistyles' {
   export interface UnistylesThemes {
     dark: { colors: typeof colors }

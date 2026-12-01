@@ -5,7 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { client, folders, type Rule } from '../../../api'
 import { Conditions } from '../../../conditions'
-import { Button, clean, path, Screen, Title } from '../../../ui'
+import { Button, Screen, Title } from '../../../ui'
+import { clean, path } from '../../../util'
 import { colors } from '../../../theme'
 
 export default function Rules() {
@@ -25,18 +26,12 @@ export default function Rules() {
   return (
     <Screen
       back={path(folder.name)}
-      right={
-        <Text
-          style={styles.done}
-          onPress={() => {
-            if (!draft) return router.back()
-            const next = clean(draft)
-            save.mutate(next.from || next.subject ? next : null)
-          }}
-        >
-          done
-        </Text>
-      }
+      action="done"
+      onAction={() => {
+        if (!draft) return router.back()
+        const next = clean(draft)
+        save.mutate(next.from || next.subject ? next : null)
+      }}
     >
       <Title>New mail for {folder.name.split('/').at(-1)}</Title>
       <View style={styles.when}>
@@ -60,7 +55,6 @@ export default function Rules() {
 }
 
 const styles = StyleSheet.create((theme) => ({
-  done: { paddingLeft: 12, fontSize: 15, lineHeight: 44, fontWeight: '700', color: theme.colors.text },
   when: { marginTop: 16 },
   unless: { marginTop: 16, marginBottom: 8, fontSize: 13, fontWeight: '700', color: theme.colors.muted },
   stop: { marginTop: 24 },

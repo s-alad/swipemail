@@ -5,7 +5,8 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { group, useSweep, type Rule } from '../../api'
 import { Conditions } from '../../conditions'
-import { Button, clean, conditions, count, Sample, Screen, Tabs } from '../../ui'
+import { Button, Sample, Screen, Tabs } from '../../ui'
+import { clean, conditions, count } from '../../util'
 import { colors } from '../../theme'
 
 export default function New() {

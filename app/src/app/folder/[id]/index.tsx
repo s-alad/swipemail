@@ -4,7 +4,8 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { ChevronRight } from 'lucide-react-native'
 import { folders, group } from '../../../api'
-import { Chips, count, Loading, Mail, path, Screen } from '../../../ui'
+import { Chips, Loading, Mail, Screen } from '../../../ui'
+import { count, path } from '../../../util'
 import { colors } from '../../../theme'
 
 export default function Folder() {
@@ -16,11 +17,8 @@ export default function Folder() {
   return (
     <Screen
       back={path(['folders', ...parts.slice(0, -1)].join('/'))}
-      right={
-        <Text style={styles.edit} onPress={() => router.push({ pathname: '/folder/new', params: { edit: id } })}>
-          edit
-        </Text>
-      }
+      action="edit"
+      onAction={() => router.push({ pathname: '/folder/new', params: { edit: id } })}
     >
       <View style={styles.head}>
         <Text style={styles.name}>{parts.at(-1)}</Text>
@@ -48,7 +46,6 @@ export default function Folder() {
 }
 
 const styles = StyleSheet.create((theme) => ({
-  edit: { paddingLeft: 12, fontSize: 15, lineHeight: 44, fontWeight: '700', color: theme.colors.text },
   head: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   name: { fontSize: 34, lineHeight: 40, fontWeight: '900', letterSpacing: -0.68, color: theme.colors.text },
   total: { fontSize: 16, color: theme.colors.muted },

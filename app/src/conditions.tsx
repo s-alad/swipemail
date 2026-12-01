@@ -2,7 +2,7 @@ import { Pressable, Text, TextInput, View } from 'react-native'
 import { StyleSheet } from 'react-native-unistyles'
 import { Plus, X } from 'lucide-react-native'
 import type { Rule } from './api'
-import { ages } from './ui'
+import { ages } from './util'
 import { colors } from './theme'
 
 const names = { from: 'from', subject: 'subject has', not: 'subject has', older: 'older than' }

@@ -5,68 +5,23 @@ import { StyleSheet } from 'react-native-unistyles'
 import Svg, { Polygon } from 'react-native-svg'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder as FolderIcon, Plus, Search } from 'lucide-react-native'
 import type { LucideIcon } from 'lucide-react-native'
-import type { Action, Cleanups, Folder, Progress, Row, Rule } from './api'
-import { colors } from './theme'
-
-export const count = (n: number) => n.toLocaleString('en-US')
-
-export const day = (date: string) =>
-  new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-
-export const path = (name: string) => name.split('/').join(' / ')
-
-export const ages = { '1m': 'a month', '6m': '6 months', '1y': 'a year' }
-
-export const clean = ({ from, subject, not, older }: Rule): Rule => {
-  const words = (list?: string[]) => {
-    const kept = list?.map((word) => word.trim()).filter(Boolean)
-    return kept?.length ? kept : undefined
-  }
-  return { from: from?.trim() || undefined, subject: words(subject), not: words(not), older }
-}
-
-export const conditions = (rule: Rule) =>
-  [
-    rule.from && ['from', rule.from.includes('@') ? rule.from : `anyone at ${rule.from}`],
-    rule.subject?.length && ['subject has', rule.subject.join(' or ')],
-    rule.not?.length && ['unless subject has', rule.not.join(' or ')],
-    rule.older && ['older than', ages[rule.older]],
-  ].filter((pair) => !!pair)
-
-export const where = (ids: string[], folders: Folder[] = []) =>
-  ids.map((id) => path(folders.find((folder) => folder.id === id)?.name ?? '')).join(', ')
-
-export const phrase = (rule: Rule) =>
-  conditions(rule)
-    .map((pair) => pair.join(' '))
-    .join(', ')
-
-export const verb = (action: Action) => (action === 'folder' ? 'file' : action)
-
-export const past = {
-  delete: 'deleted',
-  archive: 'archived',
-  folder: 'filed',
-  keep: 'kept',
-  unsubscribe: 'unsubscribed',
-}
-
-export const cap = (text: string) => text[0].toUpperCase() + text.slice(1)
-
-export const evidence = ({ action, agreed, seen }: Cleanups['suggested'][number]) =>
-  `You ${past[action]} ${agreed === seen ? `all ${seen}` : `${agreed} of the ${seen}`} you've seen${action === 'folder' ? ' there' : ''}.`
+import type { Action, Folder, Progress, Row, Rule } from './api'
+import { conditions, count, day, sum } from './util'
+import { colors, page } from './theme'
 
 export function Screen({
   back,
   title,
-  right,
+  action,
   onBack = router.back,
+  onAction,
   children,
 }: {
   back?: string
   title?: string
-  right?: ReactNode
+  action?: string
   onBack?: () => void
+  onAction?: () => void
   children: ReactNode
 }) {
   return (
@@ -79,12 +34,23 @@ export function Screen({
           {back}
           {title && <Text style={styles.here}> / {title}</Text>}
         </Text>
-        {right}
+        {action && (
+          <Text style={styles.action} onPress={onAction}>
+            {action}
+          </Text>
+        )}
       </View>
       {children}
     </View>
   )
 }
+
+export const Sheet = ({ children, below }: { children: ReactNode; below?: ReactNode }) => (
+  <View style={styles.frame}>
+    <View style={styles.sheet}>{children}</View>
+    {below}
+  </View>
+)
 
 export const Loading = () => <ActivityIndicator style={styles.loading} size="large" color={colors.text} />
 
@@ -239,13 +205,13 @@ export const Stat = ({
 )
 
 export function Stats({ rows }: { rows: Progress }) {
-  const sum = (action: Action) => rows.filter((row) => row.action === action).reduce((n, row) => n + row.count, 0)
+  const total = (action: Action) => sum(rows.filter((row) => row.action === action))
   return (
     <>
-      <Stat color={colors.delete} label="deleted" value={sum('delete')} />
-      <Stat color={colors.archive} label="archived" value={sum('archive')} />
-      <Stat color={colors.folder} label="filed in folders" value={sum('folder')} />
-      <Stat color={colors.keep} label="kept in inbox" value={sum('keep')} />
+      <Stat color={colors.delete} label="deleted" value={total('delete')} />
+      <Stat color={colors.archive} label="archived" value={total('archive')} />
+      <Stat color={colors.folder} label="filed in folders" value={total('folder')} />
+      <Stat color={colors.keep} label="kept in inbox" value={total('keep')} />
     </>
   )
 }
@@ -392,10 +358,7 @@ export function Tree({
 
 const styles = StyleSheet.create((theme, rt) => ({
   screen: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
+    ...page,
     paddingHorizontal: 20,
     paddingTop: rt.insets.top + 9,
     paddingBottom: Math.max(rt.insets.bottom, rt.insets.ime) + 12,
@@ -404,6 +367,16 @@ const styles = StyleSheet.create((theme, rt) => ({
   back: { width: 44, height: 44, marginLeft: -14, alignItems: 'center', justifyContent: 'center' },
   where: { flex: 1, fontSize: 14, color: theme.colors.muted },
   here: { fontWeight: '700', color: theme.colors.text },
+  action: { paddingLeft: 12, fontSize: 15, lineHeight: 44, fontWeight: '700', color: theme.colors.text },
+  frame: { ...page, paddingTop: rt.insets.top + 9, paddingHorizontal: 12, paddingBottom: rt.insets.bottom + 12 },
+  sheet: {
+    flex: 1,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: theme.colors.line,
+    borderRadius: 24,
+    backgroundColor: theme.colors.card,
+  },
   loading: { flex: 1 },
   title: { fontSize: 26, lineHeight: 32, fontWeight: '800', letterSpacing: -0.26, color: theme.colors.text },
   button: {

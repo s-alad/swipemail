@@ -7,12 +7,14 @@ import { hc, parseResponse, type InferRequestType, type InferResponseType } from
 import {
   infiniteQueryOptions,
   queryOptions,
+  skipToken,
   useMutation,
+  useQuery,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
 import type { AppType } from '../../server/src/index.ts'
-import type { Rule } from '../../server/src/schema.ts'
+import type { Action, Rule } from '../../server/src/schema.ts'
 
 const url = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000'
 
@@ -31,9 +33,8 @@ export const client = hc<AppType>(url, {
   },
 })
 
-export type { Rule }
+export type { Action, Rule }
 export type Email = InferResponseType<(typeof client.mail)[':id']['$get'], 200>
-export type Action = InferRequestType<(typeof client.mail)[':id'][':action']['$post']>['param']['action']
 export type Folder = InferResponseType<typeof client.folders.$get, 200>[number]
 export type Progress = InferResponseType<typeof client.progress.$get, 200>
 export type Cleanups = InferResponseType<typeof client.cleanups.$get, 200>
@@ -59,6 +60,11 @@ export const mail = queryOptions({
   refetchInterval: (query) => !query.state.data?.emails.length && 60000,
 })
 export const folders = queryOptions({ queryKey: ['folders'], queryFn: () => parseResponse(client.folders.$get()) })
+export const suggestions = (from?: string) =>
+  queryOptions({
+    queryKey: ['suggested', from],
+    queryFn: from ? () => parseResponse(client.folders.suggested.$get({ query: { from } })) : skipToken,
+  })
 export const cleanups = queryOptions({
   queryKey: ['cleanups'],
   queryFn: () => parseResponse(client.cleanups.$get()),
@@ -136,6 +142,21 @@ export function useSweep() {
     onSuccess: ({ open }) => open && Linking.openURL(open),
     onSettled: () => cache.invalidateQueries(),
   })
+}
+
+export function useFile({ id, run: job }: { id?: string; run?: string }) {
+  const swipe = useSwipe()
+  const sweep = useSweep()
+  const email = useQuery(mail).data?.emails.find((email) => email.id === id)
+  const run: Sweep | undefined = job && JSON.parse(job)
+  return {
+    email,
+    run,
+    file: (folders: string[]) => {
+      if (email) swipe.mutate({ email, action: 'folder', folders })
+      if (run) sweep.mutate({ ...run, folders })
+    },
+  }
 }
 
 export function useSplit() {

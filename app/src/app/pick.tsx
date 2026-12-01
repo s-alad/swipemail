@@ -1,27 +1,20 @@
 import { useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { skipToken, useQuery } from '@tanstack/react-query'
-import { parseResponse } from 'hono/client'
+import { useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
-import { client, folders, mail, useSweep, useSwipe, type Folder, type Sweep } from '../api'
-import { Button, count, Find, path, Screen, Tick, Tree, where } from '../ui'
+import { folders, suggestions, useFile, type Folder } from '../api'
+import { Button, Find, Screen, Tick, Tree } from '../ui'
+import { count, path, where } from '../util'
 import { colors } from '../theme'
 
 export default function Pick() {
   const params = useLocalSearchParams<{ id?: string; run?: string; count?: string }>()
-  const swipe = useSwipe()
-  const sweep = useSweep()
-  const email = useQuery(mail).data?.emails.find((email) => email.id === params.id)
-  const run: Sweep | undefined = params.run && JSON.parse(params.run)
-  const from = email?.from ?? run?.rule.from
+  const { email, run, file } = useFile(params)
   const all = useQuery(folders).data ?? []
-  const suggested = (
-    useQuery({
-      queryKey: ['suggested', from],
-      queryFn: from ? () => parseResponse(client.folders.suggested.$get({ query: { from } })) : skipToken,
-    }).data ?? []
-  ).flatMap(({ id, same }) => all.filter((folder) => folder.id === id).map((folder) => ({ ...folder, same })))
+  const suggested = (useQuery(suggestions(email?.from ?? run?.rule.from)).data ?? []).flatMap(({ id, same }) =>
+    all.filter((folder) => folder.id === id).map((folder) => ({ ...folder, same })),
+  )
   const [find, setFind] = useState('')
   const [picked, setPicked] = useState<string[]>()
   const chosen = picked ?? (suggested[0]?.same ? [suggested[0].id] : [])
@@ -68,8 +61,7 @@ export default function Pick() {
           label={`file ${run ? `${count(Number(params.count))} ` : ''}in ${chosen.length === 1 ? where(chosen, all) : `${chosen.length} folders`}`}
           color={colors.folder}
           onPress={() => {
-            if (email) swipe.mutate({ email, action: 'folder', folders: chosen })
-            if (run) sweep.mutate({ ...run, folders: chosen })
+            file(chosen)
             return run ? router.dismissAll() : router.back()
           }}
         />

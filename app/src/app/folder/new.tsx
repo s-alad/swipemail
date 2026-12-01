@@ -5,17 +5,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { parseResponse } from 'hono/client'
 import { StyleSheet } from 'react-native-unistyles'
 import { ChevronRight, Folder, Plus, X } from 'lucide-react-native'
-import { client, folders, mail, useSweep, useSwipe, type Sweep } from '../../api'
-import { Button, count, Find, path, Screen, Title, Tree } from '../../ui'
+import { client, folders, useFile } from '../../api'
+import { Button, Find, Screen, Title, Tree } from '../../ui'
+import { count, path } from '../../util'
 import { colors } from '../../theme'
 
 export default function New() {
   const params = useLocalSearchParams<{ id?: string; run?: string; picked?: string; inside?: string; edit?: string }>()
   const cache = useQueryClient()
-  const swipe = useSwipe()
-  const sweep = useSweep()
-  const email = useQuery(mail).data?.emails.find((email) => email.id === params.id)
-  const run: Sweep | undefined = params.run && JSON.parse(params.run)
+  const { email, run, file } = useFile(params)
   const all = useQuery(folders).data ?? []
   const old = all.find((folder) => folder.id === params.edit)
   const [parent, setParent] = useState(old ? old.name.split('/').slice(0, -1).join('/') : params.inside)
@@ -34,9 +32,7 @@ export default function New() {
     },
     onSuccess: ({ id }) => {
       cache.invalidateQueries({ queryKey: folders.queryKey })
-      const into: string[] = [...JSON.parse(params.picked ?? '[]'), id]
-      if (email) swipe.mutate({ email, action: 'folder', folders: into })
-      if (run) sweep.mutate({ ...run, folders: into })
+      file([...JSON.parse(params.picked ?? '[]'), id])
       return email || run ? router.dismissAll() : router.back()
     },
   })

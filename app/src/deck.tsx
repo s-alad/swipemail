@@ -19,10 +19,11 @@ import {
   type Swiped,
 } from './api'
 import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Splitting, Tips } from './cards'
-import { Header, icons, sorts, Stage, Status, type Head } from './stage'
+import { Header, icons, Stage, Status, type Head } from './stage'
 import EmailView from './email-view'
-import { cap, count, day, Loading, past, where } from './ui'
-import { colors } from './theme'
+import { Loading, Sheet } from './ui'
+import { cap, count, day, past, sorts, where } from './util'
+import { colors, page } from './theme'
 
 export function Deck() {
   const { intro } = useLocalSearchParams<{ intro?: string }>()
@@ -121,7 +122,7 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
     return (
       <Reader email={email} chips={chips} onClose={() => setOpen(false)}>
         <View style={styles.actions}>
-          {(['delete', 'archive', 'folder', 'keep'] as const).map((action) => {
+          {sorts.map((action) => {
             const Icon = icons[action]
             return (
               <Pressable
@@ -193,36 +194,33 @@ export function Reader({
 }) {
   const sender = email.name || email.from
   return (
-    <View style={[styles.screen, styles.reader]}>
-      <View style={styles.sheet}>
-        <Pressable style={styles.close} onPress={onClose} accessibilityLabel="Close">
-          <ChevronDown size={22} color={colors.text} />
-        </Pressable>
-        <Text style={styles.subject} numberOfLines={3}>
-          {email.subject}
-        </Text>
-        <View style={[styles.row, styles.sender]}>
-          <Text style={styles.avatar}>{sender[0]}</Text>
-          <View style={styles.grow}>
-            <Text style={styles.name} numberOfLines={1}>
-              {sender}
-            </Text>
-            <Text style={styles.muted} numberOfLines={1}>
-              {email.from}
-            </Text>
-          </View>
-          <View style={styles.when}>
-            <Text style={styles.muted}>{day(email.date)}</Text>
-            <Text style={styles.muted}>
-              {new Date(email.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-            </Text>
-          </View>
+    <Sheet below={children}>
+      <Pressable style={styles.close} onPress={onClose} accessibilityLabel="Close">
+        <ChevronDown size={22} color={colors.text} />
+      </Pressable>
+      <Text style={styles.subject} numberOfLines={3}>
+        {email.subject}
+      </Text>
+      <View style={[styles.row, styles.sender]}>
+        <Text style={styles.avatar}>{sender[0]}</Text>
+        <View style={styles.grow}>
+          <Text style={styles.name} numberOfLines={1}>
+            {sender}
+          </Text>
+          <Text style={styles.muted} numberOfLines={1}>
+            {email.from}
+          </Text>
         </View>
-        {chips}
-        <Body email={email} open />
+        <View style={styles.when}>
+          <Text style={styles.muted}>{day(email.date)}</Text>
+          <Text style={styles.muted}>
+            {new Date(email.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+          </Text>
+        </View>
       </View>
-      {children}
-    </View>
+      {chips}
+      <Body email={email} open />
+    </Sheet>
   )
 }
 
@@ -260,8 +258,8 @@ function Notice({ swipe, onUndo }: { swipe: Swiped & { done: boolean }; onUndo: 
   )
 }
 
-const styles = StyleSheet.create((theme, rt) => ({
-  screen: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
+const styles = StyleSheet.create((theme) => ({
+  screen: { ...page },
   letter: { flex: 1, gap: 10, paddingTop: 20 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20 },
   grow: { flex: 1 },
@@ -290,15 +288,6 @@ const styles = StyleSheet.create((theme, rt) => ({
   body: { flex: 1, marginTop: 6, backgroundColor: '#ffffff' },
   plain: { padding: 20 },
   text: { fontSize: 15, lineHeight: 22, color: theme.colors.card },
-  reader: { paddingTop: rt.insets.top + 9, paddingHorizontal: 12, paddingBottom: rt.insets.bottom + 12 },
-  sheet: {
-    flex: 1,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: theme.colors.line,
-    borderRadius: 24,
-    backgroundColor: theme.colors.card,
-  },
   close: { width: 56, height: 44, alignItems: 'center', justifyContent: 'center' },
   sender: { gap: 12, marginVertical: 12 },
   avatar: {

@@ -19,8 +19,9 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { StyleSheet } from 'react-native-unistyles'
 import { Archive, BellOff, Check, Folder, Trash2 } from 'lucide-react-native'
 import { cleanups, type Action } from './api'
-import { Badge, count, Quad, verb } from './ui'
-import { colors } from './theme'
+import { Badge, Quad } from './ui'
+import { count, verb } from './util'
+import { colors, page } from './theme'
 
 const zones = ['keep', 'folder', null, 'archive', 'delete', null, 'unsubscribe', null] as const
 
@@ -39,8 +40,6 @@ type Words = Partial<Record<Action, string>>
 
 const word = (action: Action, all?: boolean, words?: Words) =>
   (words ? (words[action] ?? '') : all ? `${verb(action)} all` : action).toUpperCase()
-
-export const sorts = ['keep', 'delete', 'archive', 'folder'] as const
 
 export type Head = { left: number; note?: string; part?: number; bare?: boolean; status?: ReactNode }
 
@@ -267,7 +266,7 @@ export function Header({ left, note, part = 0, bare, dark, status }: Head & { da
 }
 
 const styles = StyleSheet.create((theme, rt) => ({
-  screen: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', overflow: 'hidden' },
+  screen: { ...page, overflow: 'hidden' },
   header: { gap: 12, height: 88, marginTop: rt.insets.top + 9, paddingHorizontal: 20 },
   top: { flexDirection: 'row', alignItems: 'baseline', gap: 8, height: 44 },
   left: { fontSize: 36, lineHeight: 44, fontWeight: '900', letterSpacing: -0.72 },
