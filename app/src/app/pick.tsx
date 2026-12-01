@@ -4,9 +4,8 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { parseResponse } from 'hono/client'
 import { StyleSheet } from 'react-native-unistyles'
-import { ChevronDown } from 'lucide-react-native'
 import { client, folders, mail, useSweep, useSwipe, type Folder, type Sweep } from '../api'
-import { Button, count, Find, FolderRow, Screen, Tick, Tree, where } from '../ui'
+import { Button, count, Find, path, Screen, Tick, Tree, where } from '../ui'
 import { colors } from '../theme'
 
 export default function Pick() {
@@ -24,14 +23,13 @@ export default function Pick() {
     }).data ?? []
   ).flatMap(({ id, same }) => all.filter((folder) => folder.id === id).map((folder) => ({ ...folder, same })))
   const [find, setFind] = useState('')
-  const [more, setMore] = useState(false)
   const [picked, setPicked] = useState<string[]>()
   const chosen = picked ?? (suggested[0]?.same ? [suggested[0].id] : [])
   const tick = ({ id }: Folder) => <Tick on={chosen.includes(id)} />
   const toggle = ({ id }: Folder) =>
     setPicked(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id])
   return (
-    <Screen back="back to sorting">
+    <Screen back="home" title="file">
       <View style={styles.find}>
         <Find
           value={find}
@@ -39,20 +37,28 @@ export default function Pick() {
           onNew={() => router.push({ pathname: '/folder/new', params: { ...params, picked: JSON.stringify(chosen) } })}
         />
       </View>
-      <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         {!find && !!suggested.length && (
           <>
             <Text style={styles.heading}>suggested</Text>
-            {suggested.slice(0, more ? undefined : 4).map((folder) => (
-              <FolderRow key={folder.id} name={folder.name} right={tick(folder)} onPress={() => toggle(folder)} />
-            ))}
-            {!more && suggested.length > 4 && (
-              <Pressable style={styles.more} onPress={() => setMore(true)}>
-                <Text style={styles.moretext}>{suggested.length - 4} more</Text>
-                <ChevronDown size={16} color={colors.soft} />
-              </Pressable>
-            )}
-            <View style={styles.line} />
+            <View style={styles.chips}>
+              {suggested.slice(0, 6).map((folder) => (
+                <Pressable
+                  key={folder.id}
+                  style={[styles.chip, chosen.includes(folder.id) && styles.on]}
+                  onPress={() => toggle(folder)}
+                >
+                  <Text style={[styles.chiptext, chosen.includes(folder.id) && styles.dark]} numberOfLines={1}>
+                    {path(folder.name)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.heading}>all folders</Text>
           </>
         )}
         <Tree folders={all} find={find} right={tick} onPress={toggle} />
@@ -75,8 +81,17 @@ export default function Pick() {
 const styles = StyleSheet.create((theme) => ({
   find: { marginTop: 6 },
   list: { paddingTop: 8, paddingBottom: 12 },
-  heading: { marginTop: 8, marginBottom: 4, fontSize: 13, fontWeight: '700', color: theme.colors.muted },
-  more: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, marginLeft: 30 },
-  moretext: { fontSize: 15, fontWeight: '600', color: theme.colors.soft },
-  line: { height: 1, marginVertical: 8, backgroundColor: theme.colors.line },
+  heading: { marginTop: 12, marginBottom: 8, fontSize: 13, fontWeight: '700', color: theme.colors.muted },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+  chip: {
+    maxWidth: '100%',
+    height: 38,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    backgroundColor: theme.colors.card,
+  },
+  on: { backgroundColor: theme.colors.folder },
+  chiptext: { fontSize: 15, fontWeight: '600', color: theme.colors.text },
+  dark: { fontWeight: '800', color: theme.colors.background },
 }))

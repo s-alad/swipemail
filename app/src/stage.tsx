@@ -22,7 +22,7 @@ import { cleanups, type Action } from './api'
 import { Badge, count, Quad, verb } from './ui'
 import { colors } from './theme'
 
-const zones = ['keep', null, 'folder', 'unsubscribe', 'delete', null, 'archive', null] as const
+const zones = ['keep', 'folder', null, 'archive', 'delete', null, 'unsubscribe', null] as const
 
 export const icons = { keep: Check, folder: Folder, unsubscribe: BellOff, delete: Trash2, archive: Archive }
 
@@ -31,7 +31,8 @@ const bounce = { mass: 1, stiffness: 200, damping: 15 }
 
 const sector = (x: number, y: number) => {
   'worklet'
-  return (Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8
+  const i = (Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8
+  return i !== 2 ? i : x < 0 ? 3 : 1
 }
 
 type Words = Partial<Record<Action, string>>
@@ -57,19 +58,22 @@ type Props<T extends Action> = {
 
 export function Stage<T extends Action>({ id, ...props }: Props<T> & { id: string }) {
   const [size, setSize] = useState({ width: 0, height: 0 })
-  const ink = (action: Action) => ({ color: !props.lit || props.lit === action ? colors.background : colors.text })
+  const can = props.reach.some((action) => action === 'unsubscribe')
+  const ink = (action: Action) => ({
+    color: (!props.lit || props.lit === action) && (can || action !== 'unsubscribe') ? colors.background : colors.text,
+  })
   return (
     <View style={styles.screen}>
       <Header {...props.head} />
       <View style={styles.stage} onLayout={(e) => setSize(e.nativeEvent.layout)}>
-        <Quad {...size} lit={props.lit} />
-        {!props.all && (
-          <View style={[styles.corner, !props.reach.some((action) => action === 'unsubscribe') && styles.faded]}>
-            <BellOff size={18} color={colors.background} strokeWidth={2.4} />
-          </View>
-        )}
-        <Text style={[styles.edge, styles.up, ink('archive')]}>{word('archive', props.all, props.words)}</Text>
-        <Text style={[styles.edge, styles.down, ink('folder')]}>{word('folder', props.all, props.words)}</Text>
+        <Quad {...size} lit={props.lit} quiet={!can} />
+        {!props.all && <Text style={[styles.edge, styles.up, ink('unsubscribe')]}>UNSUBSCRIBE</Text>}
+        <Text style={[styles.edge, styles.down, styles.west, ink('archive')]} numberOfLines={1}>
+          {word('archive', props.all, props.words)}
+        </Text>
+        <Text style={[styles.edge, styles.down, styles.east, ink('folder')]} numberOfLines={1}>
+          {word('folder', props.all, props.words)}
+        </Text>
         <View style={[styles.side, styles.west]}>
           <Text style={[styles.edge, styles.turned, ink('delete')]}>{word('delete', props.all, props.words)}</Text>
         </View>
@@ -181,7 +185,7 @@ function Mark({
     transform: [{ scale: withSpring(zones[zone.get()] === action ? 1 : 0.8, pull) }],
   }))
   return (
-    <Animated.View style={[action === 'folder' || action === 'unsubscribe' ? styles.high : styles.low, style]}>
+    <Animated.View style={[action === 'folder' || action === 'archive' ? styles.high : styles.low, style]}>
       <Icon size={40} color={colors.background} />
       <Text style={[styles.mark, label.length > 7 && styles.long]}>{label}</Text>
       {action === 'unsubscribe' && <Text style={styles.warn}>Can't be undone.</Text>}
@@ -250,12 +254,14 @@ export function Header({ left, note, part = 0, bare, dark, status }: Head & { da
       {note && (
         <View style={styles.round}>
           <Text style={[styles.note, ink]}>{note}</Text>
-          <View style={[styles.track, dark && styles.tinted]}>
-            <View style={{ width: `${part * 100}%`, height: 6, borderRadius: 3, backgroundColor: ink.color }} />
+          <View style={styles.bar}>
+            <View style={[styles.track, dark && styles.tinted]}>
+              <View style={{ width: `${part * 100}%`, height: 6, borderRadius: 3, backgroundColor: ink.color }} />
+            </View>
+            {!dark && status}
           </View>
         </View>
       )}
-      {!dark && status}
     </View>
   )
 }
@@ -278,38 +284,27 @@ const styles = StyleSheet.create((theme, rt) => ({
   tinted: { backgroundColor: 'rgba(9, 9, 11, 0.2)' },
   waiting: { position: 'absolute', top: -5, right: -5 },
   round: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  note: { fontSize: 13, fontWeight: '700' },
+  note: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  bar: { flex: 1, height: 18, justifyContent: 'center' },
   status: {
     position: 'absolute',
-    top: 52,
-    left: 20,
-    right: 20,
+    top: -5,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    height: 30,
-    paddingHorizontal: 12,
-    borderRadius: 10,
+    gap: 6,
+    height: 28,
+    paddingHorizontal: 10,
+    borderRadius: 14,
   },
   statustext: { flex: 1, fontSize: 13, fontWeight: '800', color: theme.colors.background },
   undo: { fontSize: 13, fontWeight: '800', textDecorationLine: 'underline', color: theme.colors.background },
-  track: { flex: 1, height: 6, overflow: 'hidden', borderRadius: 3, backgroundColor: theme.colors.line },
-  stage: { flex: 1, overflow: 'hidden' },
-  corner: {
-    position: 'absolute',
-    left: -76,
-    bottom: -76,
-    width: 152,
-    height: 152,
-    paddingTop: 34,
-    paddingLeft: 82,
-    borderRadius: 76,
-    backgroundColor: theme.colors.unsubscribe,
-  },
-  faded: { backgroundColor: '#473408' },
+  track: { height: 6, overflow: 'hidden', borderRadius: 3, backgroundColor: theme.colors.line },
+  stage: { flex: 1, marginBottom: rt.insets.bottom, overflow: 'hidden' },
   edge: { fontSize: 12, fontWeight: '800', letterSpacing: 1, textAlign: 'center' },
   up: { position: 'absolute', top: 0, left: 0, right: 0, lineHeight: 28 },
-  down: { position: 'absolute', bottom: 0, left: 0, right: 0, lineHeight: 62 },
+  down: { position: 'absolute', bottom: 0, width: '50%', lineHeight: 28 },
   side: { position: 'absolute', top: 0, bottom: 0, width: 28, alignItems: 'center', justifyContent: 'center' },
   west: { left: 0 },
   east: { right: 0 },
@@ -331,7 +326,7 @@ const styles = StyleSheet.create((theme, rt) => ({
   card: {
     position: 'absolute',
     top: rt.insets.top + 125,
-    bottom: 62,
+    bottom: rt.insets.bottom + 28,
     left: 28,
     right: 28,
     overflow: 'hidden',

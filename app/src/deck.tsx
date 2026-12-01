@@ -5,7 +5,7 @@ import * as Linking from 'expo-linking'
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler'
 import { StyleSheet } from 'react-native-unistyles'
-import { Check, ChevronRight } from 'lucide-react-native'
+import { BellOff, Check, ChevronDown, ChevronRight } from 'lucide-react-native'
 import {
   cleanups,
   client,
@@ -98,21 +98,28 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
     runOnJS: true,
     onActivate: () => router.push({ pathname: '/cleanup/new', params: { from: email.from } }),
   })
+  const chips = (
+    <View style={styles.row}>
+      {stamp ||
+        (open && email.unsubscribe && (
+          <Pressable style={[styles.chip, styles.ask]} onPress={() => act('unsubscribe')}>
+            <BellOff size={13} color={colors.unsubscribe} strokeWidth={2.6} />
+            <Text style={[styles.chiptext, styles.warn]}>unsubscribe</Text>
+          </Pressable>
+        ))}
+      {email.like > 1 && (
+        <GestureDetector gesture={like}>
+          <View style={styles.chip}>
+            <Text style={styles.chiptext}>{count(email.like)} like this</Text>
+            <ChevronRight size={14} color={colors.text} strokeWidth={2.6} />
+          </View>
+        </GestureDetector>
+      )}
+    </View>
+  )
   if (open)
     return (
-      <Reader
-        email={email}
-        note={`${day(email.date)} · ${count(email.like)} from this sender`}
-        link={
-          stamp ||
-          (email.unsubscribe && (
-            <Pressable style={styles.link} onPress={() => act('unsubscribe')}>
-              <Text style={[styles.linktext, styles.warn]}>unsubscribe</Text>
-            </Pressable>
-          ))
-        }
-        onClose={() => setOpen(false)}
-      >
+      <Reader email={email} chips={chips} onClose={() => setOpen(false)}>
         <View style={styles.actions}>
           {(['delete', 'archive', 'folder', 'keep'] as const).map((action) => {
             const Icon = icons[action]
@@ -166,17 +173,7 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
         <Text style={styles.subject} numberOfLines={3}>
           {email.subject}
         </Text>
-        <View style={styles.row}>
-          {stamp}
-          {email.like > 1 && (
-            <GestureDetector gesture={like}>
-              <View style={styles.chip}>
-                <Text style={styles.chiptext}>{count(email.like)} like this</Text>
-                <ChevronRight size={14} color={colors.text} strokeWidth={2.6} />
-              </View>
-            </GestureDetector>
-          )}
-        </View>
+        {chips}
         <Body email={email} />
       </View>
     </Stage>
@@ -185,31 +182,43 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
 
 export function Reader({
   email,
-  note,
-  link,
+  chips,
   onClose,
   children,
 }: {
   email: Letter
-  note: string
-  link?: ReactNode
+  chips?: ReactNode
   onClose: () => void
   children?: ReactNode
 }) {
+  const sender = email.name || email.from
   return (
     <View style={[styles.screen, styles.reader]}>
       <View style={styles.sheet}>
-        <View style={styles.row}>
-          <Text style={[styles.muted, styles.grow]} numberOfLines={1}>
-            {email.from}
-          </Text>
-          {link}
-          <Pressable style={styles.link} onPress={onClose}>
-            <Text style={styles.linktext}>close</Text>
-          </Pressable>
+        <Pressable style={styles.close} onPress={onClose} accessibilityLabel="Close">
+          <ChevronDown size={22} color={colors.text} />
+        </Pressable>
+        <Text style={styles.subject} numberOfLines={3}>
+          {email.subject}
+        </Text>
+        <View style={[styles.row, styles.sender]}>
+          <Text style={styles.avatar}>{sender[0]}</Text>
+          <View style={styles.grow}>
+            <Text style={styles.name} numberOfLines={1}>
+              {sender}
+            </Text>
+            <Text style={styles.muted} numberOfLines={1}>
+              {email.from}
+            </Text>
+          </View>
+          <View style={styles.when}>
+            <Text style={styles.muted}>{day(email.date)}</Text>
+            <Text style={styles.muted}>
+              {new Date(email.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+            </Text>
+          </View>
         </View>
-        <Text style={styles.subject}>{email.subject}</Text>
-        <Text style={[styles.muted, styles.when]}>{note}</Text>
+        {chips}
         <Body email={email} open />
       </View>
       {children}
@@ -217,7 +226,7 @@ export function Reader({
   )
 }
 
-type Letter = Pick<Email, 'from' | 'subject' | 'html' | 'text'>
+type Letter = Pick<Email, 'from' | 'name' | 'subject' | 'date' | 'html' | 'text'>
 
 function Body({ email, open }: { email: Letter; open?: boolean }) {
   return email.html ? (
@@ -269,6 +278,13 @@ const styles = StyleSheet.create((theme, rt) => ({
     backgroundColor: theme.colors.line,
   },
   stamp: { gap: 4, paddingRight: 10, backgroundColor: theme.colors.unsubscribe },
+  ask: {
+    gap: 4,
+    paddingRight: 10,
+    borderWidth: 1,
+    borderColor: theme.colors.unsubscribe,
+    backgroundColor: 'transparent',
+  },
   chiptext: { fontSize: 12, fontWeight: '700', color: theme.colors.text },
   dark: { fontWeight: '800', color: theme.colors.background },
   body: { flex: 1, marginTop: 6, backgroundColor: '#ffffff' },
@@ -283,10 +299,24 @@ const styles = StyleSheet.create((theme, rt) => ({
     borderRadius: 24,
     backgroundColor: theme.colors.card,
   },
-  link: { height: 44, justifyContent: 'center', paddingHorizontal: 10 },
-  linktext: { fontSize: 14, fontWeight: '700', color: theme.colors.text },
+  close: { width: 56, height: 44, alignItems: 'center', justifyContent: 'center' },
+  sender: { gap: 12, marginVertical: 12 },
+  avatar: {
+    width: 40,
+    height: 40,
+    overflow: 'hidden',
+    borderRadius: 20,
+    backgroundColor: theme.colors.line,
+    color: theme.colors.text,
+    fontSize: 17,
+    lineHeight: 40,
+    fontWeight: '800',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+  },
+  name: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: theme.colors.text },
+  when: { alignItems: 'flex-end' },
   warn: { color: theme.colors.unsubscribe },
-  when: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 10, fontSize: 13 },
   actions: { flexDirection: 'row', gap: 8, marginTop: 12 },
   action: { flex: 1, height: 64, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 18 },
 }))

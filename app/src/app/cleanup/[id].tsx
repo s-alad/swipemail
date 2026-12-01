@@ -12,7 +12,7 @@ export default function Done() {
   const names = useQuery(folders).data
   const list = useQuery(cleanups)
   const done = list.data?.done.find((row) => row.id === +id)
-  const emails = useInfiniteQuery(group({ cleanup: +id })).data?.pages[0].emails.slice(0, 4)
+  const emails = useInfiniteQuery(group({ cleanup: +id })).data?.pages[0].emails
   const restore = useMutation({
     mutationFn: () => client.cleanups[':id'].$delete({ param: { id } }),
     onSuccess: () => {

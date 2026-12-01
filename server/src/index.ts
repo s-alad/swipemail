@@ -38,7 +38,7 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
     if (emails.length)
       await db
         .insert(email)
-        .values(emails.map(({ text, html, ...e }) => ({ ...e, userId: user })))
+        .values(emails.map(({ text, html, name, ...e }) => ({ ...e, userId: user })))
         .onConflictDoNothing()
     const like = new Map(
       await Promise.all(

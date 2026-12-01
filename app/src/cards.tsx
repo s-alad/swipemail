@@ -4,8 +4,8 @@ import { router } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import {
-  ArrowDown,
   ArrowDownLeft,
+  ArrowDownRight,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -21,21 +21,31 @@ import { Header, sorts, Stage, type Head } from './stage'
 import { Button, cap, Chips, count, evidence, path, Quad, Sample, Stats, Tick, verb, where } from './ui'
 import { colors } from './theme'
 
-const arrows = { delete: ArrowLeft, keep: ArrowRight, archive: ArrowUp, folder: ArrowDown, unsubscribe: ArrowDownLeft }
+const arrows = {
+  delete: ArrowLeft,
+  keep: ArrowRight,
+  archive: ArrowDownLeft,
+  folder: ArrowDownRight,
+  unsubscribe: ArrowUp,
+}
 
 const lessons = [
   { action: 'delete', title: 'Swipe left to delete', text: "It goes to Gmail's trash and stays there for 30 days." },
   { action: 'keep', title: 'Swipe right to keep', text: "It stays in your inbox and won't come up again." },
-  { action: 'archive', title: 'Swipe up to archive', text: 'It leaves your inbox but stays in Gmail, under All Mail.' },
   {
     action: 'folder',
-    title: 'Swipe down to file it',
+    title: 'Swipe down and right to file it',
     text: 'It moves into a folder. Your folders are your Gmail labels.',
   },
   {
+    action: 'archive',
+    title: 'Swipe down and left to archive',
+    text: 'It leaves your inbox but stays in Gmail, under All Mail.',
+  },
+  {
     action: 'unsubscribe',
-    title: 'Swipe to the corner to unsubscribe',
-    text: 'The sender is asked to stop emailing you. The corner is faded when an email has no unsubscribe link.',
+    title: 'Swipe up to unsubscribe',
+    text: 'The sender is asked to stop emailing you. The top is faded when an email has no unsubscribe link.',
   },
 ] as const
 
@@ -107,7 +117,7 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
   const sweep = useSweep()
   const names = useQuery(folders).data
   const rule = { from: bulk.from }
-  const sample = useInfiniteQuery(group({ rule })).data?.pages[0].emails.slice(0, 3)
+  const sample = useInfiniteQuery(group({ rule })).data?.pages[0].emails
   const filing = bulk.action === 'folder'
   const [extra, setExtra] = useState(filing)
   const job = (action: Sweep['action']): Sweep => ({
@@ -148,7 +158,6 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
           total={bulk.count}
           onAll={() => router.push({ pathname: '/group', params: { run: JSON.stringify(job(bulk.action)) } })}
         />
-        <View style={styles.grow} />
         {(filing || bulk.unsubscribe) && (
           <Pressable
             style={styles.choice}
@@ -256,7 +265,7 @@ export function Splitting({ split, head, onLater }: { split: Split; head: Head; 
             <Button
               label="split them"
               color={colors.folder}
-              icon={ArrowDown}
+              icon={arrows.folder}
               disabled={!parts.length}
               onPress={() => run.mutate({ folder, parts, future })}
             />

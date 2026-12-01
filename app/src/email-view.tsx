@@ -19,11 +19,13 @@ export default function EmailView({ html }: { html: string; dom?: DOMProps }) {
   }, [])
 
   return (
-    <div ref={box} style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
+    <div ref={box} style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
+      <style>{'html, body, #root { height: 100% }'}</style>
       <iframe
         srcDoc={`<base target="_blank">${html}`}
         sandbox="allow-popups allow-popups-to-escape-sandbox"
         style={{
+          display: 'block',
           width,
           height: size.height,
           border: 0,

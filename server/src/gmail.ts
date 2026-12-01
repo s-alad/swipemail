@@ -40,13 +40,15 @@ export function search({ in: folder = 'INBOX', older, ...rule }: Rule) {
 export async function read(api: Api, id: string) {
   const { data } = await api.users.messages.get({ userId, id, format: 'raw' })
   const mail = await simpleParser(Buffer.from(data.raw!, 'base64url'))
-  const from = mail.from?.value[0]?.address?.toLowerCase() ?? ''
+  const { address = '', name = '' } = mail.from?.value[0] ?? {}
+  const from = address.toLowerCase()
   const list = mail.headers.get('list') as
     | { id?: { name?: string }; unsubscribe?: { url?: string; mail?: string } }
     | undefined
   return {
     id,
     from,
+    name,
     domain: from.split('@')[1] ?? '',
     subject: mail.subject ?? '',
     date: mail.date ?? new Date(),

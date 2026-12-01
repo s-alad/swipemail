@@ -2,6 +2,7 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { ActivityIndicator, PixelRatio, Pressable, Text, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { StyleSheet } from 'react-native-unistyles'
+import Svg, { Polygon } from 'react-native-svg'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder as FolderIcon, Plus, Search } from 'lucide-react-native'
 import type { LucideIcon } from 'lucide-react-native'
 import type { Action, Cleanups, Folder, Progress, Row, Rule } from './api'
@@ -57,11 +58,13 @@ export const evidence = ({ action, agreed, seen }: Cleanups['suggested'][number]
 
 export function Screen({
   back,
+  title,
   right,
   onBack = router.back,
   children,
 }: {
   back?: string
+  title?: string
   right?: ReactNode
   onBack?: () => void
   children: ReactNode
@@ -74,6 +77,7 @@ export function Screen({
         </Pressable>
         <Text style={styles.where} numberOfLines={1}>
           {back}
+          {title && <Text style={styles.here}> / {title}</Text>}
         </Text>
         {right}
       </View>
@@ -198,9 +202,11 @@ export function Mail({ email, wide }: { email?: Row; wide?: boolean }) {
 
 export const Sample = ({ emails, total, onAll }: { emails?: Row[]; total: number; onAll: () => void }) => (
   <View style={styles.sample}>
-    {emails?.map((email) => (
-      <Mail key={email.id} email={email} />
-    ))}
+    <View style={styles.fit}>
+      {emails?.map((email) => (
+        <Mail key={email.id} email={email} />
+      ))}
+    </View>
     <Pressable style={styles.all} onPress={onAll}>
       <Text style={styles.alltext}>see all {count(total)}</Text>
       <ChevronRight size={16} color={colors.text} />
@@ -244,23 +250,26 @@ export function Stats({ rows }: { rows: Progress }) {
   )
 }
 
-export function Quad({ width, height, lit }: { width: number; height: number; lit?: string }) {
-  const tint = (zone: 'archive' | 'keep' | 'folder' | 'delete') => colors[zone] + (!lit || lit === zone ? '' : '4d')
+export function Quad({ width, height, lit, quiet }: { width: number; height: number; lit?: string; quiet?: boolean }) {
   return (
-    <View
-      style={{
-        width: 0,
-        height: 0,
-        borderTopWidth: height / 2,
-        borderBottomWidth: height / 2,
-        borderLeftWidth: width / 2,
-        borderRightWidth: width / 2,
-        borderTopColor: tint('archive'),
-        borderRightColor: tint('keep'),
-        borderBottomColor: tint('folder'),
-        borderLeftColor: tint('delete'),
-      }}
-    />
+    <Svg width={width} height={height}>
+      {(
+        [
+          ['unsubscribe', [0, 0, width, 0]],
+          ['keep', [width, 0, width, height]],
+          ['delete', [0, height, 0, 0]],
+          ['archive', [0, height, width / 2, height]],
+          ['folder', [width, height, width / 2, height]],
+        ] as const
+      ).map(([zone, edge]) => (
+        <Polygon
+          key={zone}
+          points={`${width / 2},${height / 2} ${edge}`}
+          fill={colors[zone]}
+          opacity={(lit && lit !== zone) || (quiet && zone === 'unsubscribe') ? 0.3 : 1}
+        />
+      ))}
+    </Svg>
   )
 }
 
@@ -319,16 +328,19 @@ export function FolderRow({
   const parts = name.split('/')
   return (
     <View style={[styles.folder, { paddingLeft: depth * 24 }]}>
-      <Pressable style={styles.back} disabled={!onToggle} onPress={onToggle}>
-        {onToggle &&
-          (open ? <ChevronDown size={16} color={colors.muted} /> : <ChevronRight size={16} color={colors.muted} />)}
-      </Pressable>
       <Pressable style={styles.entry} disabled={!onPress} onPress={onPress}>
         <Icon size={20} color={color} />
-        <Text style={styles.name} numberOfLines={1}>
+        <Text style={styles.foldername} numberOfLines={1}>
           <Text style={styles.parents}>{parts.slice(0, -1).map((part) => `${part} / `)}</Text>
           {parts.at(-1)}
         </Text>
+      </Pressable>
+      {onToggle && (
+        <Pressable style={styles.toggle} onPress={onToggle} accessibilityLabel={open ? 'Close folder' : 'Open folder'}>
+          {open ? <ChevronDown size={18} color={colors.muted} /> : <ChevronRight size={18} color={colors.muted} />}
+        </Pressable>
+      )}
+      <Pressable style={styles.rest} disabled={!onPress} onPress={onPress}>
         {right}
       </Pressable>
     </View>
@@ -391,6 +403,7 @@ const styles = StyleSheet.create((theme, rt) => ({
   bar: { flexDirection: 'row', alignItems: 'center', height: 44 },
   back: { width: 44, height: 44, marginLeft: -14, alignItems: 'center', justifyContent: 'center' },
   where: { flex: 1, fontSize: 14, color: theme.colors.muted },
+  here: { fontWeight: '700', color: theme.colors.text },
   loading: { flex: 1 },
   title: { fontSize: 26, lineHeight: 32, fontWeight: '800', letterSpacing: -0.26, color: theme.colors.text },
   button: {
@@ -437,7 +450,7 @@ const styles = StyleSheet.create((theme, rt) => ({
     fontWeight: '600',
   },
   muted: { color: theme.colors.muted },
-  mail: { gap: 2, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: theme.colors.line },
+  mail: { width: '100%', gap: 2, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: theme.colors.line },
   ghost: { height: tall, justifyContent: 'center', gap: 12 },
   bone: { height: 10, borderRadius: 5, backgroundColor: theme.colors.line },
   short: { width: '45%' },
@@ -445,7 +458,8 @@ const styles = StyleSheet.create((theme, rt) => ({
   subject: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '600', color: theme.colors.text },
   sender: { flexShrink: 1, fontSize: 13, lineHeight: 18, color: theme.colors.muted },
   date: { flexShrink: 0, fontSize: 13, lineHeight: 20, color: theme.colors.muted },
-  sample: { marginVertical: 14, borderTopWidth: 1, borderTopColor: theme.colors.line },
+  sample: { flex: 1, marginVertical: 14, borderTopWidth: 1, borderTopColor: theme.colors.line },
+  fit: { flex: 1, flexWrap: 'wrap', overflow: 'hidden' },
   all: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 },
   alltext: { fontSize: 14, fontWeight: '700', color: theme.colors.text },
   tick: {
@@ -474,7 +488,10 @@ const styles = StyleSheet.create((theme, rt) => ({
   new: { gap: 6 },
   newtext: { fontSize: 15, fontWeight: '700', color: theme.colors.text },
   folder: { flexDirection: 'row', alignItems: 'center', height: 46 },
-  entry: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, height: 46 },
+  entry: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 10, height: 46 },
+  toggle: { width: 40, height: 46, alignItems: 'center', justifyContent: 'center' },
+  rest: { flex: 1, minWidth: 44, height: 46, alignItems: 'flex-end', justifyContent: 'center' },
+  foldername: { flexShrink: 1, fontSize: 16, fontWeight: '600', color: theme.colors.text },
   name: { flex: 1, fontSize: 16, fontWeight: '600', color: theme.colors.text },
   parents: { fontWeight: '400', color: theme.colors.muted },
 }))

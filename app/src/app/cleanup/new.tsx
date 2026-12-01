@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
@@ -17,37 +17,37 @@ export default function New() {
   const rule = clean(draft)
   const page = useInfiniteQuery({ ...group({ rule }), enabled: conditions(rule).length > 0 }).data?.pages[0]
   return (
-    <Screen>
-      <ScrollView keyboardShouldPersistTaps="handled">
-        <View style={styles.rule}>
-          <Tabs options={['delete', 'archive', 'file']} value={tab} color={colors[action]} onChange={setTab} />
-          <Conditions rule={draft} keys={['from', 'subject', 'older']} add="add a condition" onChange={setDraft} />
-        </View>
-        {!!page?.count && (
-          <Sample
-            emails={page.emails.slice(0, 3)}
-            total={page.count}
-            onAll={() => router.push({ pathname: '/group', params: { rule: JSON.stringify(rule) } })}
-          />
-        )}
-        <Button
-          label={page ? `${tab} ${count(page.count)}` : tab}
-          color={colors[action]}
-          disabled={!page?.count}
-          busy={conditions(rule).length > 0 && !page}
-          onPress={() => {
-            if (action === 'folder')
-              return router.push({
-                pathname: '/pick',
-                params: { run: JSON.stringify({ action, rule }), count: page!.count },
-              })
-            sweep.mutate({ action, rule })
-            router.dismissAll()
-          }}
+    <Screen back={from ? 'home' : 'cleanups'} title="new cleanup">
+      <View style={styles.rule}>
+        <Tabs options={['delete', 'archive', 'file']} value={tab} color={colors[action]} onChange={setTab} />
+        <Conditions rule={draft} keys={['from', 'subject', 'older']} add="add a condition" onChange={setDraft} />
+      </View>
+      {page?.count ? (
+        <Sample
+          emails={page.emails}
+          total={page.count}
+          onAll={() => router.push({ pathname: '/group', params: { rule: JSON.stringify(rule) } })}
         />
-      </ScrollView>
+      ) : (
+        <View style={styles.grow} />
+      )}
+      <Button
+        label={page ? `${tab} ${count(page.count)}` : tab}
+        color={colors[action]}
+        disabled={!page?.count}
+        busy={conditions(rule).length > 0 && !page}
+        onPress={() => {
+          if (action === 'folder')
+            return router.push({
+              pathname: '/pick',
+              params: { run: JSON.stringify({ action, rule }), count: page!.count },
+            })
+          sweep.mutate({ action, rule })
+          router.dismissAll()
+        }}
+      />
     </Screen>
   )
 }
 
-const styles = StyleSheet.create({ rule: { gap: 8, marginVertical: 16 } })
+const styles = StyleSheet.create({ rule: { gap: 8, marginTop: 16 }, grow: { flex: 1 } })
