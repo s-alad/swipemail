@@ -32,7 +32,7 @@ export const client = hc<AppType>(url, {
 })
 
 export type { Rule }
-export type Email = InferResponseType<typeof client.mail.$get, 200>['emails'][number]
+export type Email = InferResponseType<(typeof client.mail)[':id']['$get'], 200>
 export type Action = InferRequestType<(typeof client.mail)[':id'][':action']['$post']>['param']['action']
 export type Folder = InferResponseType<typeof client.folders.$get, 200>[number]
 export type Progress = InferResponseType<typeof client.progress.$get, 200>
@@ -42,9 +42,19 @@ export type Swiped = { email: Email; action: Action; folders?: string[] }
 export type Split = NonNullable<Cleanups['split']>
 export type Row = InferResponseType<typeof client.rows.$get, 200>[number]
 
+export const email = (id: string) =>
+  queryOptions({
+    queryKey: ['email', id],
+    queryFn: () => parseResponse(client.mail[':id'].$get({ param: { id } })),
+    staleTime: 'static',
+  })
+
 export const mail = queryOptions({
   queryKey: ['mail'],
-  queryFn: () => parseResponse(client.mail.$get()),
+  queryFn: async ({ client: cache }) => {
+    const { ids, ...deck } = await parseResponse(client.mail.$get())
+    return { ...deck, emails: await Promise.all(ids.map((id) => cache.query(email(id)))) }
+  },
   staleTime: Infinity,
   refetchInterval: (query) => !query.state.data?.emails.length && 60000,
 })
@@ -80,9 +90,6 @@ export const rows = (ids: string[]) =>
     queryFn: () => parseResponse(client.rows.$get({ query: { ids: ids.join() } })),
     staleTime: Infinity,
   })
-
-export const email = (id: string) =>
-  queryOptions({ queryKey: ['email', id], queryFn: () => parseResponse(client.mail[':id'].$get({ param: { id } })) })
 
 export const shift = (cache: QueryClient, email: Email, by: 1 | -1) =>
   cache.setQueryData(mail.queryKey, (data) =>

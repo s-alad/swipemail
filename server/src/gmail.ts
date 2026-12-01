@@ -93,14 +93,17 @@ export async function move(
   }[action]
   if (!labels) return
   const [addLabelIds, removeLabelIds] = back ? labels.toReversed() : labels
-  await Promise.all(
-    Array.from({ length: Math.ceil(ids.length / 1000) }, (_, i) =>
-      api.users.messages.batchModify({
-        userId,
-        requestBody: { ids: ids.slice(i * 1000, i * 1000 + 1000), addLabelIds, removeLabelIds },
-      }),
-    ),
-  )
+  if (ids.length === 1)
+    await api.users.messages.modify({ userId, id: ids[0], requestBody: { addLabelIds, removeLabelIds } })
+  else
+    await Promise.all(
+      Array.from({ length: Math.ceil(ids.length / 1000) }, (_, i) =>
+        api.users.messages.batchModify({
+          userId,
+          requestBody: { ids: ids.slice(i * 1000, i * 1000 + 1000), addLabelIds, removeLabelIds },
+        }),
+      ),
+    )
 }
 
 export async function unsubscribe(api: Api, id: string) {

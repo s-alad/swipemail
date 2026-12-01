@@ -32,23 +32,8 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
   .get('/mail', async (c) => {
     const { user, api } = c.var
     const skip = await kept(user)
-    const emails = await Promise.all(
-      (await gmail.find(api, { labelIds: ['INBOX'] }, skip, 20)).map((id) => gmail.read(api, id)),
-    )
-    if (emails.length)
-      await db
-        .insert(email)
-        .values(emails.map(({ text, html, name, ...e }) => ({ ...e, userId: user })))
-        .onConflictDoNothing()
-    const like = new Map(
-      await Promise.all(
-        [...new Set(emails.map((e) => e.from))].map(
-          async (from) => [from, (await gmail.find(api, gmail.search({ from }), skip)).length] as const,
-        ),
-      ),
-    )
     return c.json({
-      emails: emails.map((e) => ({ ...e, like: like.get(e.from)! })),
+      ids: await gmail.find(api, { labelIds: ['INBOX'] }, skip, 20),
       left: (await gmail.total(api)) - skip.size,
       cards: await db.$count(swipe, single(user)),
     })
@@ -66,7 +51,17 @@ const app = new Hono<{ Variables: { user: string; api: gmail.Api } }>()
       return c.json({ open })
     },
   )
-  .get('/mail/:id', async (c) => c.json(await gmail.read(c.var.api, c.req.param('id'))))
+  .get('/mail/:id', async (c) => {
+    const { user, api } = c.var
+    const mail = await gmail.read(api, c.req.param('id'))
+    const { text, html, name, ...row } = mail
+    await db
+      .insert(email)
+      .values({ ...row, userId: user })
+      .onConflictDoNothing()
+    const like = await gmail.find(api, gmail.search({ from: mail.from }), await kept(user))
+    return c.json({ ...mail, like: like.length })
+  })
   .delete('/mail/:id', async (c) => {
     const [last] = await db
       .select()
