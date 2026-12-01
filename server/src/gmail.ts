@@ -1,7 +1,7 @@
 import { gmail, auth, type gmail_v1 } from '@googleapis/gmail'
 import { simpleParser } from 'mailparser'
 import { decode } from 'he'
-import type { actions, Rule } from './schema.ts'
+import type { Action, Rule } from './schema.ts'
 
 export type Api = gmail_v1.Gmail
 
@@ -76,14 +76,7 @@ export async function meta(api: Api, id: string) {
   }
 }
 
-export async function move(
-  api: Api,
-  ids: string[],
-  action: (typeof actions)[number],
-  folders: string[],
-  back = false,
-  source = 'INBOX',
-) {
+export async function move(api: Api, ids: string[], action: Action, folders: string[], back = false, source = 'INBOX') {
   const labels = {
     delete: [['TRASH'], [source]],
     archive: [[], [source]],

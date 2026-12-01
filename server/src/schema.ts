@@ -4,6 +4,8 @@ import { user } from './auth-schema.ts'
 
 export const sorts = ['keep', 'delete', 'archive', 'folder'] as const
 export const actions = [...sorts, 'unsubscribe'] as const
+export type Sort = (typeof sorts)[number]
+export type Action = (typeof actions)[number]
 
 const words = z.array(z.string().min(1)).min(1).optional()
 
