@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS vector;
+--> statement-breakpoint
 CREATE TABLE "account" (
 	"id" text PRIMARY KEY NOT NULL,
 	"account_id" text NOT NULL,
@@ -64,7 +66,20 @@ CREATE TABLE "email" (
 	"date" timestamp NOT NULL,
 	"list" text,
 	"unsubscribe" boolean NOT NULL,
+	"labels" text[] DEFAULT '{}' NOT NULL,
+	"attachments" boolean,
+	"replied" boolean,
+	"gist" text,
+	"embedding" halfvec(1024),
+	"guess" text,
+	"sure" real,
 	CONSTRAINT "email_user_id_id_pk" PRIMARY KEY("user_id","id")
+);
+--> statement-breakpoint
+CREATE TABLE "mailbox" (
+	"user_id" text PRIMARY KEY NOT NULL,
+	"history" text,
+	"cutoff" real
 );
 --> statement-breakpoint
 CREATE TABLE "swipe" (
@@ -74,6 +89,8 @@ CREATE TABLE "swipe" (
 	"action" text NOT NULL,
 	"folders" text[] DEFAULT '{}' NOT NULL,
 	"cleanup_id" integer,
+	"guess" text,
+	"sure" real,
 	"created_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -81,6 +98,7 @@ ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fk" FOREIGN KEY ("
 ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "cleanup" ADD CONSTRAINT "cleanup_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "email" ADD CONSTRAINT "email_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "mailbox" ADD CONSTRAINT "mailbox_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "swipe" ADD CONSTRAINT "swipe_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "swipe" ADD CONSTRAINT "swipe_cleanup_id_cleanup_id_fk" FOREIGN KEY ("cleanup_id") REFERENCES "public"."cleanup"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "account_userId_idx" ON "account" USING btree ("user_id");--> statement-breakpoint

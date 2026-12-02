@@ -1,4 +1,16 @@
-import { pgTable, text, timestamp, boolean, serial, integer, jsonb, primaryKey, index } from 'drizzle-orm/pg-core'
+import {
+  pgTable,
+  text,
+  timestamp,
+  boolean,
+  serial,
+  integer,
+  real,
+  jsonb,
+  halfvec,
+  primaryKey,
+  index,
+} from 'drizzle-orm/pg-core'
 import { actions, sorts, type Rule } from './api.ts'
 import { user } from './auth-schema.ts'
 
@@ -15,6 +27,13 @@ export const email = pgTable(
     date: timestamp('date').notNull(),
     list: text('list'),
     unsubscribe: boolean('unsubscribe').notNull(),
+    labels: text('labels').array().notNull().default([]),
+    attachments: boolean('attachments'),
+    replied: boolean('replied'),
+    gist: text('gist'),
+    embedding: halfvec('embedding', { dimensions: 1024 }),
+    guess: text('guess'),
+    sure: real('sure'),
   },
   (t) => [primaryKey({ columns: [t.userId, t.id] })],
 )
@@ -41,7 +60,17 @@ export const swipe = pgTable(
     action: text('action', { enum: actions }).notNull(),
     folders: text('folders').array().notNull().default([]),
     cleanupId: integer('cleanup_id').references(() => cleanup.id, { onDelete: 'cascade' }),
+    guess: text('guess'),
+    sure: real('sure'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('swipe_user_email').on(t.userId, t.emailId)],
 )
+
+export const mailbox = pgTable('mailbox', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  history: text('history'),
+  cutoff: real('cutoff'),
+})

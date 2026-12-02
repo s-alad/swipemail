@@ -11,7 +11,8 @@ The goal is a real product, so decisions are made for the long term.
 - App: Expo (SDK 58) with Expo Router, Better Auth's Expo plugin.
 - Server: Effect (HTTP API and typed client) on Node 26, Better Auth with Google sign-in only (tokens encrypted).
 - Mail: Gmail API (`@googleapis/gmail`) first. IMAP (ImapFlow) is a later second backend for other providers.
-- Data: Postgres through Drizzle, run locally by devenv.
+- Data: Postgres with pgvector through Drizzle, run locally by devenv.
+- Learner: a small Python program with scikit-learn in `learner/`. It talks to Postgres and nothing else.
 - Repo: npm workspaces (`app/`, `server/`), devenv in `.nixdev/`.
 
 ## Data

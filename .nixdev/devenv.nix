@@ -17,15 +17,25 @@
   languages.javascript.enable = true;
   languages.javascript.package = pkgs.nodejs_26;
   languages.javascript.npm.enable = true;
+  languages.python.enable = true;
+  languages.python.package = pkgs.python3.withPackages (ps: [
+    ps.scikit-learn
+    ps.psycopg
+    ps.pgvector
+  ]);
 
   # https://devenv.sh/processes/
   processes.server.exec = "cd $DEVENV_ROOT/.. && npm -w server run dev";
+  processes.server.after = [ "db:migrate" ];
+  processes.learner.exec = "python $DEVENV_ROOT/../learner/learner.py";
+  processes.learner.after = [ "db:migrate" ];
   processes.expo.exec = "adb reverse tcp:3000 tcp:3000; adb reverse tcp:8081 tcp:8081; cd $DEVENV_ROOT/../app && npx expo start";
 
   # https://devenv.sh/services/
   services.postgres = {
     enable = true;
     listen_addresses = "127.0.0.1";
+    extensions = extensions: [ extensions.pgvector ];
     initialDatabases = [ { name = "swipemail"; } ];
   };
   env.DATABASE_URL = "postgres://localhost/swipemail";
@@ -44,10 +54,10 @@
   '';
 
   # https://devenv.sh/tasks/
-  # tasks = {
-  #   "myproj:setup".exec = "mytool build";
-  #   "devenv:enterShell".after = [ "myproj:setup" ];
-  # };
+  tasks."db:migrate" = {
+    exec = "cd $DEVENV_ROOT/.. && npm -w server run db:migrate";
+    after = [ "devenv:processes:postgres" ];
+  };
 
   # https://devenv.sh/tests/
   enterTest = ''
