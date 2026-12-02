@@ -3,10 +3,19 @@ import { ActivityIndicator, PixelRatio, Pressable, Text, TextInput, View } from 
 import { router } from 'expo-router'
 import { StyleSheet } from 'react-native-unistyles'
 import Svg, { Polygon } from 'react-native-svg'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder as FolderIcon, Plus, Search } from 'lucide-react-native'
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Folder as FolderIcon,
+  Layers,
+  Plus,
+  Search,
+} from 'lucide-react-native'
 import type { LucideIcon } from 'lucide-react-native'
-import type { Action, Folder, Progress, Row, Rule } from './api'
-import { conditions, count, day, sum } from './util'
+import type { Folder, Progress, Row, Rule } from './api'
+import { conditions, count, day, flip, tally } from './util'
 import { colors, page } from './theme'
 
 export function Screen({
@@ -119,6 +128,34 @@ export const Badge = ({ children, dark }: { children: ReactNode; dark?: boolean 
   <Text style={[styles.badge, dark && styles.badgedark]}>{children}</Text>
 )
 
+export const Band = ({
+  color,
+  ink = colors.background,
+  children,
+}: {
+  color: string
+  ink?: string
+  children?: ReactNode
+}) => (
+  <View style={[styles.band, { backgroundColor: color }]}>
+    <Layers size={16} color={ink} />
+    <Text style={[styles.bandtext, { color: ink }]}>bulk cleanup</Text>
+    {children}
+  </View>
+)
+
+export const Avatar = ({ name, size, font, quiet }: { name?: string; size: number; font: number; quiet?: boolean }) => (
+  <Text
+    style={[
+      styles.avatar,
+      quiet && styles.quiet,
+      { width: size, height: size, borderRadius: size / 2, fontSize: font, lineHeight: size },
+    ]}
+  >
+    {name?.[0]}
+  </Text>
+)
+
 export const Chips = ({ rule }: { rule: Rule }) => (
   <View style={styles.chips}>
     {conditions(rule).map(([name, value]) => (
@@ -204,17 +241,14 @@ export const Stat = ({
   </View>
 )
 
-export function Stats({ rows }: { rows: Progress }) {
-  const total = (action: Action) => sum(rows.filter((row) => row.action === action))
-  return (
-    <>
-      <Stat color={colors.delete} label="deleted" value={total('delete')} />
-      <Stat color={colors.archive} label="archived" value={total('archive')} />
-      <Stat color={colors.folder} label="filed in folders" value={total('folder')} />
-      <Stat color={colors.keep} label="kept in inbox" value={total('keep')} />
-    </>
-  )
-}
+export const Stats = ({ rows }: { rows: Progress }) => (
+  <>
+    <Stat color={colors.delete} label="deleted" value={tally(rows, 'delete')} />
+    <Stat color={colors.archive} label="archived" value={tally(rows, 'archive')} />
+    <Stat color={colors.folder} label="filed in folders" value={tally(rows, 'folder')} />
+    <Stat color={colors.keep} label="kept in inbox" value={tally(rows, 'keep')} />
+  </>
+)
 
 export function Quad({ width, height, lit, quiet }: { width: number; height: number; lit?: string; quiet?: boolean }) {
   return (
@@ -344,7 +378,7 @@ export function Tree({
             onPress={() => onPress(folder)}
             onToggle={
               !find && folders.some((other) => other.name.startsWith(`${folder.name}/`))
-                ? () => setOpen(open.includes(folder.id) ? open.filter((id) => id !== folder.id) : [...open, folder.id])
+                ? () => setOpen(flip(open, folder.id))
                 : undefined
             }
           />
@@ -410,6 +444,17 @@ const styles = StyleSheet.create((theme, rt) => ({
     textAlign: 'center',
   },
   badgedark: { backgroundColor: theme.colors.background, color: theme.colors.text },
+  band: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingLeft: 20, paddingRight: 4 },
+  bandtext: { flex: 1, fontSize: 13, fontWeight: '800' },
+  avatar: {
+    overflow: 'hidden',
+    backgroundColor: theme.colors.text,
+    color: theme.colors.background,
+    fontWeight: '800',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+  },
+  quiet: { backgroundColor: theme.colors.line, color: theme.colors.text },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
     paddingVertical: 5,

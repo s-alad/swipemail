@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { folders, suggestions, useFile, type Folder } from '../api'
 import { Button, Find, Screen, Tick, Tree } from '../ui'
-import { count, path, where } from '../util'
+import { count, flip, path, where } from '../util'
 import { colors } from '../theme'
 
 export default function Pick() {
@@ -19,8 +19,7 @@ export default function Pick() {
   const [picked, setPicked] = useState<string[]>()
   const chosen = picked ?? (suggested[0]?.same ? [suggested[0].id] : [])
   const tick = ({ id }: Folder) => <Tick on={chosen.includes(id)} />
-  const toggle = ({ id }: Folder) =>
-    setPicked(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id])
+  const toggle = ({ id }: Folder) => setPicked(flip(chosen, id))
   return (
     <Screen back="home" title="file">
       <View style={styles.find}>

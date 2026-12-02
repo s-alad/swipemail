@@ -203,6 +203,15 @@ export function useRule(id: string, done: () => void) {
   })
 }
 
+export function useLeave(done?: () => void) {
+  const cache = useQueryClient()
+  const leave = () => {
+    cache.clear()
+    done?.()
+  }
+  return { out: () => auth.signOut().then(leave), erase: () => auth.deleteUser().then(leave) }
+}
+
 export function useFile({ id, run: job }: { id?: string; run?: string }) {
   const swipe = useSwipe()
   const sweep = useSweep()

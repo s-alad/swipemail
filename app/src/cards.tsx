@@ -11,15 +11,14 @@ import {
   ArrowUp,
   Check,
   Folder,
-  Layers,
   MailOpen,
   Undo2,
   WifiOff,
 } from 'lucide-react-native'
-import { auth, folders, group, progress, useSplit, useSweep, type Cleanups, type Split, type Sweep } from './api'
+import { folders, group, progress, useLeave, useSplit, useSweep, type Cleanups, type Split, type Sweep } from './api'
 import { Header, Stage, type Head } from './stage'
-import { Button, Chips, Quad, Sample, Stats, Tick } from './ui'
-import { cap, count, evidence, path, sorts, sum, verb, where } from './util'
+import { Band, Button, Chips, Quad, Sample, Stats, Tick } from './ui'
+import { cap, count, evidence, flip, path, sorted, sorts, sum, tally, verb, where } from './util'
 import { colors, page } from './theme'
 
 const arrows = {
@@ -133,10 +132,7 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
   const run = (action: Sweep['action']) => (action === 'folder' && !filing ? pick() : sweep.mutate(job(action)))
   return (
     <Stage id={bulk.from} head={head} lit={bulk.action} reach={sorts} hold={filing ? [] : ['folder']} all onSwipe={run}>
-      <View style={[styles.band, { backgroundColor: colors[bulk.action] }]}>
-        <Layers size={16} color={colors.background} />
-        <Text style={styles.bandtext}>bulk cleanup</Text>
-      </View>
+      <Band color={colors[bulk.action]} />
       <View style={styles.bulk}>
         <Text style={styles.verb}>{cap(verb(bulk.action))} all</Text>
         <Text style={styles.total}>{count(bulk.count)}</Text>
@@ -208,10 +204,7 @@ export function Splitting({ split, head, onLater }: { split: Split; head: Head; 
       words={{ folder: 'split', keep: 'leave as is' }}
       onSwipe={(action) => run.mutate({ folder, parts: action === 'keep' ? [] : parts, future })}
     >
-      <View style={[styles.band, { backgroundColor: colors.folder }]}>
-        <Layers size={16} color={colors.background} />
-        <Text style={styles.bandtext}>bulk cleanup</Text>
-      </View>
+      <Band color={colors.folder} />
       <View style={styles.bulk}>
         <Text style={styles.verb}>Split your</Text>
         <Text style={styles.total}>{count(folder.total)}</Text>
@@ -223,9 +216,7 @@ export function Splitting({ split, head, onLater }: { split: Split; head: Head; 
             <Pressable
               key={part.from}
               style={styles.part}
-              onPress={() =>
-                setOff(off.includes(part.from) ? off.filter((from) => from !== part.from) : [...off, part.from])
-              }
+              onPress={() => setOff(flip(off, part.from))}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: !off.includes(part.from) }}
             >
@@ -279,19 +270,18 @@ export function Splitting({ split, head, onLater }: { split: Split; head: Head; 
 
 export function Round({ left, round, onNext }: { left: number; round: number; onNext: () => void }) {
   const rows = useQuery(progress).data?.filter((row) => row.round === round) ?? []
-  const sum = (key: 'count' | 'cleanups', unsubscribes: boolean) =>
-    rows.filter((row) => (row.action === 'unsubscribe') === unsubscribes).reduce((n, row) => n + row[key], 0)
+  const cleanups = sorted(rows).reduce((n, row) => n + row.cleanups, 0)
   return (
     <View style={styles.screen}>
       <Header left={left} note="100 of 100" part={1} />
       <View style={styles.padded}>
-        <Text style={styles.huge}>{count(sum('count', false))}</Text>
+        <Text style={styles.huge}>{count(sum(sorted(rows)))}</Text>
         <Text style={[styles.lead, styles.muted]}>emails sorted in round {round}</Text>
         <View style={styles.gap}>
           <Stats rows={rows} />
         </View>
         <Text style={[styles.evidence, styles.muted]}>
-          {sum('cleanups', false)} bulk cleanups, {sum('count', true)} unsubscribes
+          {cleanups} bulk cleanups, {tally(rows, 'unsubscribe')} unsubscribes
         </Text>
         <View style={styles.grow} />
         <Button label="next 100" onPress={onNext} />
@@ -301,8 +291,7 @@ export function Round({ left, round, onNext }: { left: number; round: number; on
 }
 
 export function CaughtUp() {
-  const rows = useQuery(progress).data ?? []
-  const sorted = sum(rows.filter((row) => row.action !== 'unsubscribe'))
+  const total = sum(sorted(useQuery(progress).data))
   return (
     <View style={styles.screen}>
       <Header left={0} />
@@ -314,13 +303,14 @@ export function CaughtUp() {
           </View>
         </View>
         <Text style={[styles.big, styles.gap]}>You're all caught up.</Text>
-        <Text style={styles.text}>{count(sorted)} emails sorted. New mail shows up here.</Text>
+        <Text style={styles.text}>{count(total)} emails sorted. New mail shows up here.</Text>
       </View>
     </View>
   )
 }
 
 export function Offline({ onRetry }: { onRetry: () => void }) {
+  const leave = useLeave()
   return (
     <View style={[styles.screen, styles.padded]}>
       <View style={styles.grow} />
@@ -330,7 +320,7 @@ export function Offline({ onRetry }: { onRetry: () => void }) {
       <Text style={[styles.big, styles.gap]}>Can't reach Gmail</Text>
       <View style={styles.grow} />
       <Button label="try again" onPress={onRetry} />
-      <Pressable style={styles.skip} onPress={() => auth.signOut()}>
+      <Pressable style={styles.skip} onPress={leave.out}>
         <Text style={styles.text}>sign out</Text>
       </Pressable>
     </View>
@@ -364,8 +354,6 @@ const styles = StyleSheet.create((theme, rt) => ({
     fontWeight: '700',
     textAlign: 'center',
   },
-  band: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 20 },
-  bandtext: { fontSize: 13, fontWeight: '800', color: theme.colors.background },
   bulk: { flex: 1, paddingTop: 14, paddingHorizontal: 20, paddingBottom: 20 },
   verb: { fontSize: 18, lineHeight: 28, fontWeight: '700', color: theme.colors.text },
   total: { fontSize: 68, lineHeight: 72, fontWeight: '900', letterSpacing: -2, color: theme.colors.text },

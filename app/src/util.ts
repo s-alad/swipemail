@@ -1,8 +1,15 @@
-import type { Action, Cleanups, Folder, Rule } from './api'
+import type { Action, Cleanups, Folder, Progress, Rule } from './api'
 
 export const sorts = ['delete', 'archive', 'folder', 'keep'] as const
 
 export const sum = (rows: { count: number }[]) => rows.reduce((n, row) => n + row.count, 0)
+
+export const tally = (rows: Progress, action: Action) => sum(rows.filter((row) => row.action === action))
+
+export const sorted = (rows: Progress = []) => rows.filter((row) => row.action !== 'unsubscribe')
+
+export const flip = <T>(list: T[], item: T) =>
+  list.includes(item) ? list.filter((other) => other !== item) : [...list, item]
 
 export const count = (n: number) => n.toLocaleString('en-US')
 

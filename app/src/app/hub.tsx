@@ -4,9 +4,9 @@ import { router } from 'expo-router'
 import { useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { Archive, ChevronRight, Plus, Trash2 } from 'lucide-react-native'
-import { auth, cleanups, folders, mail, progress, type Action } from '../api'
-import { Chips, Find, FolderRow, Screen, Stat, Stats, Tabs, Tree } from '../ui'
-import { cap, count, evidence, past, phrase, sorts, sum, verb, where } from '../util'
+import { auth, cleanups, folders, mail, progress } from '../api'
+import { Avatar, Chips, Find, FolderRow, Screen, Stat, Stats, Tabs, Tree } from '../ui'
+import { cap, count, evidence, past, phrase, sorted, sorts, sum, tally, verb, where } from '../util'
 import { colors } from '../theme'
 
 const tabs = ['progress', 'folders', 'cleanups'] as const
@@ -30,23 +30,23 @@ export default function Hub() {
 
 function Progress() {
   const inbox = useQuery(mail).data
-  const rows = useQuery(progress).data?.filter((row) => row.action !== 'unsubscribe') ?? []
+  const rows = sorted(useQuery(progress).data)
   const email = auth.useSession().data?.user.email
   if (!inbox) return null
-  const sorted = sum(rows)
+  const done = sum(rows)
   const round = Math.floor(inbox.cards / 100) + 1
   return (
     <>
       <View style={styles.percent}>
-        <Text style={styles.huge}>{Math.floor((sorted / (sorted + inbox.left)) * 100)}%</Text>
+        <Text style={styles.huge}>{Math.floor((done / (done + inbox.left)) * 100)}%</Text>
         <Text style={styles.unit}>sorted</Text>
       </View>
       <Text style={styles.text}>
-        {count(sorted)} of {count(sorted + inbox.left)} emails
+        {count(done)} of {count(done + inbox.left)} emails
       </Text>
       <View style={styles.bar}>
         {sorts.map((action) => {
-          const n = sum(rows.filter((row) => row.action === action))
+          const n = tally(rows, action)
           return !!n && <View key={action} style={{ flex: n, minWidth: 5, backgroundColor: colors[action] }} />
         })}
         <View style={{ flex: inbox.left, backgroundColor: colors.edge }} />
@@ -66,7 +66,7 @@ function Progress() {
         ))}
       </View>
       <Pressable style={[styles.row, styles.account]} onPress={() => router.push('/account')}>
-        <Text style={styles.avatar}>{email?.[0]}</Text>
+        <Avatar name={email} size={28} font={13} />
         <Text style={[styles.strong, styles.grow]} numberOfLines={1}>
           {email}
         </Text>
@@ -80,7 +80,6 @@ function Folders() {
   const [find, setFind] = useState('')
   const rows = useQuery(progress).data ?? []
   const list = useQuery(folders).data ?? []
-  const total = (action: Action) => count(sum(rows.filter((row) => row.action === action)))
   return (
     <>
       <View style={styles.find}>
@@ -90,13 +89,13 @@ function Folders() {
         name="trash"
         icon={Trash2}
         color={colors.delete}
-        right={<Text style={styles.muted}>{total('delete')}</Text>}
+        right={<Text style={styles.muted}>{count(tally(rows, 'delete'))}</Text>}
       />
       <FolderRow
         name="archive"
         icon={Archive}
         color={colors.archive}
-        right={<Text style={styles.muted}>{total('archive')}</Text>}
+        right={<Text style={styles.muted}>{count(tally(rows, 'archive'))}</Text>}
       />
       <View style={styles.divider} />
       <Tree
@@ -190,19 +189,6 @@ const styles = StyleSheet.create((theme) => ({
   name: { flex: 1, fontSize: 16, fontWeight: '600', color: theme.colors.text },
   muted: { fontSize: 14, color: theme.colors.muted },
   account: { marginTop: 8, paddingHorizontal: 14, borderRadius: 14, backgroundColor: theme.colors.card },
-  avatar: {
-    width: 28,
-    height: 28,
-    overflow: 'hidden',
-    borderRadius: 14,
-    backgroundColor: theme.colors.text,
-    color: theme.colors.background,
-    fontSize: 13,
-    lineHeight: 28,
-    fontWeight: '800',
-    textAlign: 'center',
-    textTransform: 'uppercase',
-  },
   strong: { fontSize: 15, fontWeight: '600', color: theme.colors.text },
   find: { marginTop: 12, marginBottom: 8 },
   divider: { height: 1, marginVertical: 8, backgroundColor: theme.colors.line },

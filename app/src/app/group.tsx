@@ -2,9 +2,8 @@ import { FlatList, Pressable, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
-import { Layers } from 'lucide-react-native'
 import { cleanups, group, rows, useSweep, type Row, type Rule, type Sweep } from '../api'
-import { Button, Loading, Mail, Sheet, tall } from '../ui'
+import { Band, Button, Loading, Mail, Sheet, tall } from '../ui'
 import { count, phrase, verb } from '../util'
 import { colors } from '../theme'
 
@@ -52,13 +51,11 @@ export default function Group() {
         )
       }
     >
-      <View style={[styles.band, { backgroundColor: run ? colors[run.action] : colors.line }]}>
-        <Layers size={16} color={ink} />
-        <Text style={[styles.bandtext, { color: ink }]}>bulk cleanup</Text>
+      <Band color={run ? colors[run.action] : colors.line} ink={ink}>
         <Pressable style={styles.close} onPress={() => router.back()}>
           <Text style={[styles.closetext, { color: ink }]}>close</Text>
         </Pressable>
-      </View>
+      </Band>
       <View style={styles.head}>
         <Text style={styles.title}>
           {count(total)} emails {phrase(rule)}
@@ -90,8 +87,6 @@ function Line({ ids, index, first }: { ids: string[]; index: number; first: Row[
 }
 
 const styles = StyleSheet.create((theme) => ({
-  band: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingLeft: 20, paddingRight: 4 },
-  bandtext: { flex: 1, fontSize: 13, fontWeight: '800' },
   close: { height: 44, justifyContent: 'center', paddingHorizontal: 14 },
   closetext: { fontSize: 14, fontWeight: '800' },
   head: {

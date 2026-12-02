@@ -21,7 +21,7 @@ import {
 import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Splitting, Tips } from './cards'
 import { Header, icons, Stage, Status, type Head } from './stage'
 import EmailView from './email-view'
-import { Loading, Sheet } from './ui'
+import { Avatar, Loading, Sheet } from './ui'
 import { cap, count, day, past, sorts, where } from './util'
 import { colors, page } from './theme'
 
@@ -188,7 +188,7 @@ export function Reader({
         {email.subject}
       </Text>
       <View style={[styles.row, styles.sender]}>
-        <Text style={styles.avatar}>{sender[0]}</Text>
+        <Avatar name={sender} size={40} font={17} quiet />
         <View style={styles.grow}>
           <Text style={styles.name} numberOfLines={1}>
             {sender}
@@ -276,19 +276,6 @@ const styles = StyleSheet.create((theme) => ({
   text: { fontSize: 15, lineHeight: 22, color: theme.colors.card },
   close: { width: 56, height: 44, alignItems: 'center', justifyContent: 'center' },
   sender: { gap: 12, marginVertical: 12 },
-  avatar: {
-    width: 40,
-    height: 40,
-    overflow: 'hidden',
-    borderRadius: 20,
-    backgroundColor: theme.colors.line,
-    color: theme.colors.text,
-    fontSize: 17,
-    lineHeight: 40,
-    fontWeight: '800',
-    textAlign: 'center',
-    textTransform: 'uppercase',
-  },
   name: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: theme.colors.text },
   when: { alignItems: 'flex-end' },
   warn: { color: theme.colors.unsubscribe },
