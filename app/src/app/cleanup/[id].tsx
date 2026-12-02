@@ -1,26 +1,19 @@
 import { Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
-import { cleanups, client, folders, group } from '../../api'
+import { cleanups, folders, group, useRestore } from '../../api'
 import { Button, Chips, Sample, Screen, Title } from '../../ui'
 import { cap, count, past, where } from '../../util'
 import { colors } from '../../theme'
 
 export default function Done() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const cache = useQueryClient()
   const names = useQuery(folders).data
   const list = useQuery(cleanups)
   const done = list.data?.done.find((row) => row.id === +id)
   const emails = useInfiniteQuery(group({ cleanup: +id })).data?.pages[0].emails
-  const restore = useMutation({
-    mutationFn: () => client.cleanups[':id'].$delete({ param: { id } }),
-    onSuccess: () => {
-      cache.invalidateQueries()
-      router.back()
-    },
-  })
+  const restore = useRestore(router.back)
   if (!done) return null
   const ran = new Date(done.ranAt!)
   const until = done.action === 'delete' && new Date(ran.getTime() + 30 * 86400000)
@@ -58,7 +51,7 @@ export default function Done() {
             }
             outline
             busy={restore.isPending}
-            onPress={() => restore.mutate()}
+            onPress={() => restore.mutate(id)}
           />
         </>
       )}

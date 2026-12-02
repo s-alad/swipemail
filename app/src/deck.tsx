@@ -2,20 +2,20 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as Linking from 'expo-linking'
-import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler'
 import { StyleSheet } from 'react-native-unistyles'
 import { BellOff, Check, ChevronDown, ChevronRight } from 'lucide-react-native'
 import {
   cleanups,
-  client,
   folders,
   mail,
-  shift,
+  useSweeping,
   useSwipe,
+  useSwiped,
+  useUndo,
   type Action,
   type Email,
-  type Sweep,
   type Swiped,
 } from './api'
 import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Splitting, Tips } from './cards'
@@ -30,10 +30,7 @@ export function Deck() {
   const inbox = useQuery(mail)
   const { suggested, split } = useQuery(cleanups).data ?? {}
   const bulk = suggested?.find((s) => s.sure && !s.later)
-  const [busy] = useMutationState({
-    filters: { mutationKey: ['sweep'], status: 'pending' },
-    select: (mutation) => mutation.state.variables as Sweep,
-  }).filter((job) => !job.later)
+  const [busy] = useSweeping()
   const [later, setLater] = useState<string>()
   const [step, setStep] = useState<number>()
   const [rested, setRested] = useState(0)
@@ -67,20 +64,9 @@ export function Deck() {
 }
 
 function Sorting({ email, head }: { email: Email; head: Head }) {
-  const cache = useQueryClient()
   const swipe = useSwipe()
-  const undo = useMutation({
-    mutationFn: (email: Email) => client.mail[':id'].$delete({ param: { id: email.id } }),
-    onSuccess: (_, email) => shift(cache, email, -1),
-  })
-  const swipes = useMutationState({
-    filters: { mutationKey: ['swipe'], predicate: (mutation) => mutation.state.status !== 'error' },
-    select: (mutation) => ({
-      id: mutation.mutationId,
-      done: mutation.state.status === 'success',
-      ...(mutation.state.variables as Swiped),
-    }),
-  })
+  const undo = useUndo()
+  const swipes = useSwiped()
   const [undone, setUndone] = useState(0)
   const [open, setOpen] = useState(false)
   const last = swipes.at(-1)

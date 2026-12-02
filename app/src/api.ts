@@ -9,6 +9,7 @@ import {
   queryOptions,
   skipToken,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -23,7 +24,7 @@ export const auth = createAuthClient({
   plugins: [expoClient({ scheme: 'swipemail', storagePrefix: 'swipemail', storage: SecureStore })],
 })
 
-export const client = hc<AppType>(url, {
+const client = hc<AppType>(url, {
   fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers)
     if (Platform.OS !== 'web') headers.set('cookie', await auth.getCookie())
@@ -97,7 +98,7 @@ export const rows = (ids: string[]) =>
     staleTime: Infinity,
   })
 
-export const shift = (cache: QueryClient, email: Email, by: 1 | -1) =>
+const shift = (cache: QueryClient, email: Email, by: 1 | -1) =>
   cache.setQueryData(mail.queryKey, (data) =>
     data
       ? {
@@ -127,6 +128,24 @@ export function useSwipe() {
   })
 }
 
+export const useSwiped = () =>
+  useMutationState({
+    filters: { mutationKey: ['swipe'], predicate: (mutation) => mutation.state.status !== 'error' },
+    select: (mutation) => ({
+      id: mutation.mutationId,
+      done: mutation.state.status === 'success',
+      ...(mutation.state.variables as Swiped),
+    }),
+  })
+
+export function useUndo() {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: (email: Email) => client.mail[':id'].$delete({ param: { id: email.id } }),
+    onSuccess: (_, email) => shift(cache, email, -1),
+  })
+}
+
 export function useSweep() {
   const cache = useQueryClient()
   return useMutation({
@@ -141,6 +160,46 @@ export function useSweep() {
     },
     onSuccess: ({ open }) => open && Linking.openURL(open),
     onSettled: () => cache.invalidateQueries(),
+  })
+}
+
+export const useSweeping = () =>
+  useMutationState({
+    filters: { mutationKey: ['sweep'], status: 'pending' },
+    select: (mutation) => mutation.state.variables as Sweep,
+  }).filter((job) => !job.later)
+
+export function useRestore(done: () => void) {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => client.cleanups[':id'].$delete({ param: { id } }),
+    onSuccess: () => {
+      cache.invalidateQueries()
+      done()
+    },
+  })
+}
+
+export function useFolder(done: (id: string) => void) {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...json }: { id?: string; name: string }) =>
+      parseResponse(id ? client.folders[':id'].$put({ param: { id }, json }) : client.folders.$post({ json })),
+    onSuccess: ({ id }) => {
+      cache.invalidateQueries({ queryKey: folders.queryKey })
+      done(id)
+    },
+  })
+}
+
+export function useRule(id: string, done: () => void) {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: (rule: Rule | null) => client.folders[':id'].rule.$put({ param: { id }, json: { rule } }),
+    onSuccess: () => {
+      cache.invalidateQueries({ queryKey: folders.queryKey })
+      done()
+    },
   })
 }
 

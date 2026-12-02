@@ -1,18 +1,16 @@
 import { useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { parseResponse } from 'hono/client'
+import { useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { ChevronRight, Folder, Plus, X } from 'lucide-react-native'
-import { client, folders, useFile } from '../../api'
+import { folders, useFile, useFolder } from '../../api'
 import { Button, Find, Screen, Title, Tree } from '../../ui'
 import { count, path } from '../../util'
 import { colors } from '../../theme'
 
 export default function New() {
   const params = useLocalSearchParams<{ id?: string; run?: string; picked?: string; inside?: string; edit?: string }>()
-  const cache = useQueryClient()
   const { email, run, file } = useFile(params)
   const all = useQuery(folders).data ?? []
   const old = all.find((folder) => folder.id === params.edit)
@@ -23,18 +21,9 @@ export default function New() {
   const [focus, setFocus] = useState(0)
   const depth = parent ? 1 : 0
   const parts = names.map((name) => name.trim())
-  const create = useMutation({
-    mutationFn: () => {
-      const json = { name: [parent, ...parts].filter(Boolean).join('/') }
-      return parseResponse(
-        old ? client.folders[':id'].$put({ param: { id: old.id }, json }) : client.folders.$post({ json }),
-      )
-    },
-    onSuccess: ({ id }) => {
-      cache.invalidateQueries({ queryKey: folders.queryKey })
-      file([...JSON.parse(params.picked ?? '[]'), id])
-      return email || run ? router.dismissAll() : router.back()
-    },
+  const create = useFolder((id) => {
+    file([...JSON.parse(params.picked ?? '[]'), id])
+    return email || run ? router.dismissAll() : router.back()
   })
   if (choosing)
     return (
@@ -105,7 +94,7 @@ export default function New() {
           color={colors.folder}
           disabled={parts.includes('')}
           busy={create.isPending}
-          onPress={() => create.mutate()}
+          onPress={() => create.mutate({ id: old?.id, name: [parent, ...parts].filter(Boolean).join('/') })}
         />
       </View>
     </Screen>
