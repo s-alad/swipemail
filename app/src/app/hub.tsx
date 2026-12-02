@@ -63,6 +63,14 @@ function Progress() {
             </Text>
           </View>
         )}
+        {!!read?.guessed && (
+          <View style={styles.row}>
+            <Text style={styles.name}>guessed right</Text>
+            <Text style={styles.muted}>
+              {count(read.right)} of {count(read.guessed)}
+            </Text>
+          </View>
+        )}
         {Array.from({ length: round }, (_, i) => round - i).map((n) => (
           <View key={n} style={styles.row}>
             <Text style={styles.name}>round {n}</Text>
@@ -132,12 +140,12 @@ function Cleanups() {
       </View>
       {data?.suggested.map((s) => (
         <Pressable
-          key={s.from}
+          key={s.from + s.rule.guess}
           style={styles.card}
           onPress={() =>
             router.push({
               pathname: '/group',
-              params: { run: JSON.stringify({ action: s.action, rule: { from: s.from }, folders: s.folders }) },
+              params: { run: JSON.stringify({ action: s.action, rule: s.rule, folders: s.folders }) },
             })
           }
         >
@@ -149,7 +157,7 @@ function Cleanups() {
             {s.later && <Text style={styles.tag}>saved for later</Text>}
             <ChevronRight size={18} color={colors.muted} />
           </View>
-          <Chips rule={{ from: s.from }} />
+          <Chips rule={s.rule} />
           <Text style={styles.evidence}>{evidence(s)}</Text>
         </Pressable>
       ))}

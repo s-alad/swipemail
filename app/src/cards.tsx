@@ -15,7 +15,18 @@ import {
   Undo2,
   WifiOff,
 } from 'lucide-react-native'
-import { folders, group, progress, useLeave, useSplit, useSweep, type Cleanups, type Split, type Sweep } from './api'
+import {
+  folders,
+  group,
+  progress,
+  reading,
+  useLeave,
+  useSplit,
+  useSweep,
+  type Cleanups,
+  type Split,
+  type Sweep,
+} from './api'
 import { Header, Stage, type Head } from './stage'
 import { Band, Button, Chips, Quad, Sample, Stats, Tick } from './ui'
 import { cap, count, evidence, flip, path, sorted, sorts, sum, tally, verb, where } from './util'
@@ -116,16 +127,17 @@ export function Tips({ head, onDone }: { head: Head; onDone: () => void }) {
 export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head: Head }) {
   const sweep = useSweep()
   const names = useQuery(folders).data
-  const rule = { from: bulk.from }
+  const rule = bulk.rule
   const sample = useInfiniteQuery(group({ rule })).data?.pages[0].emails
   const filing = bulk.action === 'folder'
-  const [extra, setExtra] = useState(filing)
+  const filter = filing && !rule.guess
+  const [extra, setExtra] = useState(filter)
   const job = (action: Sweep['action']): Sweep => ({
     action,
     rule,
     folders: action === 'folder' ? bulk.folders : [],
     unsubscribe: !filing && extra,
-    future: filing && action === 'folder' && extra,
+    future: filter && action === 'folder' && extra,
   })
   const pick = () =>
     router.push({ pathname: '/pick', params: { run: JSON.stringify(job('folder')), count: bulk.count } })
@@ -155,7 +167,7 @@ export function Bulk({ bulk, head }: { bulk: Cleanups['suggested'][number]; head
           total={bulk.count}
           onAll={() => router.push({ pathname: '/group', params: { run: JSON.stringify(job(bulk.action)) } })}
         />
-        {(filing || bulk.unsubscribe) && (
+        {(filter || (!filing && bulk.unsubscribe)) && (
           <Pressable
             style={styles.choice}
             onPress={() => setExtra(!extra)}
@@ -305,6 +317,19 @@ export function CaughtUp() {
         <Text style={[styles.big, styles.gap]}>You're all caught up.</Text>
         <Text style={styles.text}>{count(total)} emails sorted. New mail shows up here.</Text>
       </View>
+    </View>
+  )
+}
+
+export function Waiting() {
+  const read = useQuery(reading).data
+  return (
+    <View style={styles.padded}>
+      <Text style={styles.big}>Reading your mail</Text>
+      <Text style={styles.text}>
+        Cards show up as soon as swipemail has read them.
+        {read && ` ${count(read.read)} of ${count(read.listed)} read so far.`}
+      </Text>
     </View>
   )
 }

@@ -33,6 +33,7 @@ export const conditions = (rule: Rule) =>
     rule.subject?.length && ['subject has', rule.subject.join(' or ')],
     rule.not?.length && ['unless subject has', rule.not.join(' or ')],
     rule.older && ['older than', ages[rule.older]],
+    rule.guess && ['only', 'the ones like these'],
   ].filter((pair) => !!pair)
 
 export const where = (ids: string[], folders: Folder[] = []) =>
@@ -55,5 +56,5 @@ export const past = {
 
 export const cap = (text: string) => text[0].toUpperCase() + text.slice(1)
 
-export const evidence = ({ action, agreed, seen }: Cleanups['suggested'][number]) =>
-  `You ${past[action]} ${agreed === seen ? `all ${seen}` : `${agreed} of the ${seen}`} you've seen${action === 'folder' ? ' there' : ''}.`
+export const evidence = ({ sure }: Cleanups['suggested'][number]) =>
+  `Guesses this sure were right ${Math.floor(sure * 100)}% of the time on your swipes.`

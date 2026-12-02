@@ -455,7 +455,7 @@ const styles = StyleSheet.create((theme, rt) => ({
     textTransform: 'uppercase',
   },
   quiet: { backgroundColor: theme.colors.line, color: theme.colors.text },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, maxWidth: '100%' },
   chip: {
     paddingVertical: 5,
     paddingHorizontal: 10,

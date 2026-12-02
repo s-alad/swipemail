@@ -22,6 +22,7 @@ export const rule = Schema.Struct({
   not: words,
   older: Schema.optional(Schema.Literals(['1m', '6m', '1y'])),
   in: Schema.optional(Schema.NonEmptyString),
+  guess: Schema.optional(Schema.NonEmptyString),
 }).check(Schema.makeFilter(({ not, ...rule }) => Object.values(rule).some(Boolean)))
 export type Rule = typeof rule.Type
 
@@ -72,10 +73,9 @@ export const cleanups = Schema.Struct({
       from: Schema.String,
       action: Schema.Literals(sorts),
       folders: strings,
-      agreed: Schema.Number,
-      seen: Schema.Number,
+      rule,
+      sure: Schema.Number,
       unsubscribe: Schema.Boolean,
-      sure: Schema.Boolean,
       later: Schema.Boolean,
       count: Schema.Number,
     }),
@@ -136,7 +136,7 @@ export const api = HttpApi.make('swipemail').add(
       HttpApiEndpoint.delete('undo', '/mail/:id', { params: id }),
       HttpApiEndpoint.get('folders', '/folders', { success: list(folder) }),
       HttpApiEndpoint.get('suggested', '/folders/suggested', {
-        query: { from: Schema.String },
+        query: { from: Schema.String, id: Schema.optional(Schema.String) },
         success: list(Schema.Struct({ ...id, same: Schema.Boolean })),
       }),
       HttpApiEndpoint.post('create', '/folders', { payload: named, success: made }),
@@ -165,7 +165,12 @@ export const api = HttpApi.make('swipemail').add(
       HttpApiEndpoint.get('rows', '/rows', { query: { ids: strings }, success: list(row) }),
       HttpApiEndpoint.get('progress', '/progress', { success: progress }),
       HttpApiEndpoint.get('reading', '/reading', {
-        success: Schema.Struct({ read: Schema.Number, listed: Schema.Number }),
+        success: Schema.Struct({
+          read: Schema.Number,
+          listed: Schema.Number,
+          right: Schema.Number,
+          guessed: Schema.Number,
+        }),
       }),
     )
     .middleware(Authed),

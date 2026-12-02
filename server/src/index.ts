@@ -4,7 +4,7 @@ import { Effect, Layer } from 'effect'
 import { HttpEffect, HttpRouter, HttpServerRequest } from 'effect/http'
 import { HttpApiBuilder, HttpApiError } from 'effect/http-api'
 import { NodeHttpServer, NodeRuntime } from '@effect/platform-node'
-import { api, Authed, Session } from './api.ts'
+import { api, Authed, Session, type Rule } from './api.ts'
 import { auth } from './auth.ts'
 import * as gmail from './gmail.ts'
 import * as queries from './queries.ts'
@@ -17,7 +17,7 @@ const routes = HttpApiBuilder.group(api, 'routes', (handlers) =>
       const skip = yield* queries.kept(user)
       yield* reader.open(user, api)
       return {
-        ids: yield* gmail.find(api, { labelIds: ['INBOX'] }, skip, 20),
+        ids: yield* queries.deck(user),
         left: (yield* gmail.total(api)) - skip.size,
         cards: yield* queries.cards(user),
       }
@@ -49,7 +49,13 @@ const routes = HttpApiBuilder.group(api, 'routes', (handlers) =>
       return yield* gmail.folders((yield* Session).api)
     }, Effect.orDie),
     suggested: Effect.fn(function* ({ query }) {
-      return yield* queries.folders((yield* Session).user, query.from)
+      const { user } = yield* Session
+      const [guess] = yield* queries.guess(user, query.id ?? '')
+      const rows = yield* queries.folders(user, query.from)
+      return [
+        ...(guess?.folders ?? []).map((id) => ({ id, same: guess.sure })),
+        ...rows.filter((row) => !guess?.folders.includes(row.id)),
+      ]
     }),
     create: Effect.fn(function* ({ payload }) {
       return { id: yield* gmail.folder((yield* Session).api, payload.name) }
@@ -68,8 +74,17 @@ const routes = HttpApiBuilder.group(api, 'routes', (handlers) =>
       const skip = yield* queries.kept(user)
       const counted = yield* Effect.forEach(
         yield* queries.suggest(user),
-        (s) =>
-          Effect.map(gmail.find(api, gmail.search({ from: s.from }), skip), (found) => ({ ...s, count: found.length })),
+        ({ guess, whole, ...s }) => {
+          const action = guess === 'delete' || guess === 'archive' ? guess : 'folder'
+          const found = { ...s, action, folders: action === 'folder' ? guess.split(',') : [] } as const
+          return whole
+            ? Effect.map(gmail.find(api, gmail.search({ from: s.from }), skip), (ids) => ({
+                ...found,
+                rule: { from: s.from },
+                count: ids.length,
+              }))
+            : Effect.succeed({ ...found, rule: { from: s.from, guess } })
+        },
         { concurrency: 10 },
       )
       return {
@@ -85,7 +100,7 @@ const routes = HttpApiBuilder.group(api, 'routes', (handlers) =>
       const { user, api } = yield* Session
       const id = yield* queries.plan(user, { ...job, folders, later })
       if (later) return { open: null }
-      const ids = yield* gmail.find(api, gmail.search(job.rule), yield* queries.kept(user))
+      const ids = yield* found(user, api, job.rule)
       yield* queries.sweep(user, id, ids, job.action, folders)
       yield* gmail.move(api, ids, job.action, folders, false, job.rule.in)
       if (job.future && job.rule.in) yield* gmail.stop(api, job.rule.in, job.rule.from)
@@ -106,7 +121,7 @@ const routes = HttpApiBuilder.group(api, 'routes', (handlers) =>
         ? yield* queries.sorted(by.cleanup)
         : by.folder
           ? yield* gmail.find(api, { labelIds: [by.folder] }, undefined, offset + 20)
-          : yield* gmail.find(api, gmail.search(by.rule ?? {}), yield* queries.kept(user))
+          : yield* found(user, api, by.rule ?? {})
       return {
         ids,
         count: ids.length,
@@ -148,6 +163,12 @@ Layer.mergeAll(
   Layer.launch,
   NodeRuntime.runMain,
 )
+
+const found = Effect.fn(function* (user: string, api: gmail.Api, rule: Rule) {
+  return rule.from && rule.guess
+    ? yield* queries.guessed(user, rule.from, rule.guess)
+    : yield* gmail.find(api, gmail.search(rule), yield* queries.kept(user))
+})
 
 const rows = (api: gmail.Api, ids: string[]) => Effect.forEach(ids, (id) => gmail.meta(api, id), { concurrency: 10 })
 

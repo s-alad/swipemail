@@ -12,8 +12,8 @@ export default function Pick() {
   const params = useLocalSearchParams<{ id?: string; run?: string; count?: string }>()
   const { email, run, file } = useFile(params)
   const all = useQuery(folders).data ?? []
-  const suggested = (useQuery(suggestions(email?.from ?? run?.rule.from)).data ?? []).flatMap(({ id, same }) =>
-    all.filter((folder) => folder.id === id).map((folder) => ({ ...folder, same })),
+  const suggested = (useQuery(suggestions(email?.from ?? run?.rule.from, email?.id)).data ?? []).flatMap(
+    ({ id, same }) => all.filter((folder) => folder.id === id).map((folder) => ({ ...folder, same })),
   )
   const [find, setFind] = useState('')
   const [picked, setPicked] = useState<string[]>()

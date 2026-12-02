@@ -66,10 +66,10 @@ export const mail = queryOptions({
   refetchInterval: (query) => !query.state.data?.emails.length && 60000,
 })
 export const folders = queryOptions({ queryKey: ['folders'], queryFn: () => run(client.folders()) })
-export const suggestions = (from?: string) =>
+export const suggestions = (from?: string, id?: string) =>
   queryOptions({
-    queryKey: ['suggested', from],
-    queryFn: from ? () => run(client.suggested({ query: { from } })) : skipToken,
+    queryKey: ['suggested', from, id],
+    queryFn: from ? () => run(client.suggested({ query: { from, id } })) : skipToken,
   })
 export const cleanups = queryOptions({
   queryKey: ['cleanups'],
@@ -155,7 +155,11 @@ export function useSweep() {
       cache.setQueryData(mail.queryKey, (data) => data && { ...data, emails: [] })
       cache.setQueryData(
         cleanups.queryKey,
-        (data) => data && { ...data, suggested: data.suggested.filter((s) => s.from !== rule.from) },
+        (data) =>
+          data && {
+            ...data,
+            suggested: data.suggested.filter((s) => s.from !== rule.from || s.rule.guess !== rule.guess),
+          },
       )
     },
     onSuccess: ({ open }) => open && Linking.openURL(open),
