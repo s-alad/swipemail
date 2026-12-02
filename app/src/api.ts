@@ -3,7 +3,6 @@ import { expoClient } from '@better-auth/expo/client'
 import * as SecureStore from 'expo-secure-store'
 import * as Linking from 'expo-linking'
 import { Platform } from 'react-native'
-import { hc, parseResponse, type InferRequestType, type InferResponseType } from 'hono/client'
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -14,8 +13,11 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
-import type { AppType } from '../../server/src/index.ts'
-import type { Action, Rule } from '../../server/src/schema.ts'
+import * as Effect from 'effect/Effect'
+import * as FetchHttpClient from 'effect/http/FetchHttpClient'
+import * as HttpApiClient from 'effect/http-api/HttpApiClient'
+import * as schema from '../../server/src/api.ts'
+import type { Action, Rule } from '../../server/src/api.ts'
 
 const url = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000'
 
@@ -24,69 +26,62 @@ export const auth = createAuthClient({
   plugins: [expoClient({ scheme: 'swipemail', storagePrefix: 'swipemail', storage: SecureStore })],
 })
 
-const client = hc<AppType>(url, {
-  fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-    const headers = new Headers(init?.headers)
-    if (Platform.OS !== 'web') headers.set('cookie', await auth.getCookie())
-    const response = await fetch(input, { ...init, headers, credentials: Platform.OS === 'web' ? 'include' : 'omit' })
-    if (!response.ok) throw new Error(`${response.status}`)
-    return response
-  },
-})
+const client = Effect.runSync(
+  HttpApiClient.make(schema.api, { baseUrl: url }).pipe(Effect.provide(FetchHttpClient.layer)),
+)
+
+const run = <A, E>(call: Effect.Effect<A, E>) =>
+  Effect.runPromise(
+    Effect.provideService(call, FetchHttpClient.Fetch, async (input, init) => {
+      const headers = new Headers(init?.headers)
+      if (Platform.OS !== 'web') headers.set('cookie', await auth.getCookie())
+      return fetch(input, { ...init, headers, credentials: Platform.OS === 'web' ? 'include' : 'omit' })
+    }),
+  )
 
 export type { Action, Rule }
-export type Email = InferResponseType<(typeof client.mail)[':id']['$get'], 200>
-export type Folder = InferResponseType<typeof client.folders.$get, 200>[number]
-export type Progress = InferResponseType<typeof client.progress.$get, 200>
-export type Cleanups = InferResponseType<typeof client.cleanups.$get, 200>
-export type Sweep = InferRequestType<typeof client.cleanups.$post>['json']
+export type Email = typeof schema.email.Type
+export type Folder = typeof schema.folder.Type
+export type Progress = typeof schema.progress.Type
+export type Cleanups = typeof schema.cleanups.Type
+export type Sweep = typeof schema.sweep.Type
 export type Swiped = { email: Email; action: Action; folders?: string[] }
 export type Split = NonNullable<Cleanups['split']>
-export type Row = InferResponseType<typeof client.rows.$get, 200>[number]
+export type Row = typeof schema.row.Type
 
 export const email = (id: string) =>
   queryOptions({
     queryKey: ['email', id],
-    queryFn: () => parseResponse(client.mail[':id'].$get({ param: { id } })),
+    queryFn: () => run(client.email({ params: { id } })),
     staleTime: 'static',
   })
 
 export const mail = queryOptions({
   queryKey: ['mail'],
   queryFn: async ({ client: cache }) => {
-    const { ids, ...deck } = await parseResponse(client.mail.$get())
+    const { ids, ...deck } = await run(client.deck())
     return { ...deck, emails: await Promise.all(ids.map((id) => cache.query(email(id)))) }
   },
   staleTime: Infinity,
   refetchInterval: (query) => !query.state.data?.emails.length && 60000,
 })
-export const folders = queryOptions({ queryKey: ['folders'], queryFn: () => parseResponse(client.folders.$get()) })
+export const folders = queryOptions({ queryKey: ['folders'], queryFn: () => run(client.folders()) })
 export const suggestions = (from?: string) =>
   queryOptions({
     queryKey: ['suggested', from],
-    queryFn: from ? () => parseResponse(client.folders.suggested.$get({ query: { from } })) : skipToken,
+    queryFn: from ? () => run(client.suggested({ query: { from } })) : skipToken,
   })
 export const cleanups = queryOptions({
   queryKey: ['cleanups'],
-  queryFn: () => parseResponse(client.cleanups.$get()),
+  queryFn: () => run(client.cleanups()),
   staleTime: Infinity,
 })
-export const progress = queryOptions({ queryKey: ['progress'], queryFn: () => parseResponse(client.progress.$get()) })
+export const progress = queryOptions({ queryKey: ['progress'], queryFn: () => run(client.progress()) })
 
 export const group = (by: { rule?: Rule; cleanup?: number; folder?: string }) =>
   infiniteQueryOptions({
     queryKey: ['group', by],
-    queryFn: ({ pageParam }) =>
-      parseResponse(
-        client.group.$get({
-          query: {
-            rule: by.rule && JSON.stringify(by.rule),
-            cleanup: by.cleanup?.toString(),
-            folder: by.folder,
-            offset: `${pageParam}`,
-          },
-        }),
-      ),
+    queryFn: ({ pageParam }) => run(client.group({ query: { ...by, offset: pageParam } })),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.emails.length < 20 ? undefined : pages.length * 20),
   })
@@ -94,7 +89,7 @@ export const group = (by: { rule?: Rule; cleanup?: number; folder?: string }) =>
 export const rows = (ids: string[]) =>
   queryOptions({
     queryKey: ['rows', ids],
-    queryFn: () => parseResponse(client.rows.$get({ query: { ids: ids.join() } })),
+    queryFn: () => run(client.rows({ query: { ids } })),
     staleTime: Infinity,
   })
 
@@ -114,7 +109,7 @@ export function useSwipe() {
   return useMutation({
     mutationKey: ['swipe'],
     mutationFn: ({ email, action, folders = [] }: Swiped) =>
-      parseResponse(client.mail[':id'][':action'].$post({ param: { id: email.id, action }, json: { folders } })),
+      run(client.swipe({ params: { id: email.id, action }, payload: { folders } })),
     onMutate: ({ email, action }) => action !== 'unsubscribe' && shift(cache, email, 1),
     onError: (_, { email, action }) => action !== 'unsubscribe' && shift(cache, email, -1),
     onSuccess: ({ open }) => open && Linking.openURL(open),
@@ -141,7 +136,7 @@ export const useSwiped = () =>
 export function useUndo() {
   const cache = useQueryClient()
   return useMutation({
-    mutationFn: (email: Email) => client.mail[':id'].$delete({ param: { id: email.id } }),
+    mutationFn: (email: Email) => run(client.undo({ params: { id: email.id } })),
     onSuccess: (_, email) => shift(cache, email, -1),
   })
 }
@@ -150,7 +145,7 @@ export function useSweep() {
   const cache = useQueryClient()
   return useMutation({
     mutationKey: ['sweep'],
-    mutationFn: (json: Sweep) => parseResponse(client.cleanups.$post({ json })),
+    mutationFn: (payload: Sweep) => run(client.sweep({ payload })),
     onMutate: ({ rule }) => {
       cache.setQueryData(mail.queryKey, (data) => data && { ...data, emails: [] })
       cache.setQueryData(
@@ -172,7 +167,7 @@ export const useSweeping = () =>
 export function useRestore(done: () => void) {
   const cache = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => client.cleanups[':id'].$delete({ param: { id } }),
+    mutationFn: (id: number) => run(client.restore({ params: { id } })),
     onSuccess: () => {
       cache.invalidateQueries()
       done()
@@ -183,8 +178,8 @@ export function useRestore(done: () => void) {
 export function useFolder(done: (id: string) => void) {
   const cache = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...json }: { id?: string; name: string }) =>
-      parseResponse(id ? client.folders[':id'].$put({ param: { id }, json }) : client.folders.$post({ json })),
+    mutationFn: ({ id, ...payload }: { id?: string; name: string }) =>
+      run(id ? client.rename({ params: { id }, payload }) : client.create({ payload })),
     onSuccess: ({ id }) => {
       cache.invalidateQueries({ queryKey: folders.queryKey })
       done(id)
@@ -195,7 +190,7 @@ export function useFolder(done: (id: string) => void) {
 export function useRule(id: string, done: () => void) {
   const cache = useQueryClient()
   return useMutation({
-    mutationFn: (rule: Rule | null) => client.folders[':id'].rule.$put({ param: { id }, json: { rule } }),
+    mutationFn: (rule: Rule | null) => run(client.rule({ params: { id }, payload: { rule } })),
     onSuccess: () => {
       cache.invalidateQueries({ queryKey: folders.queryKey })
       done()
@@ -231,12 +226,14 @@ export function useSplit() {
   const cache = useQueryClient()
   return useMutation({
     mutationFn: async ({ folder, parts, future }: { folder: Folder; parts: Split['parts']; future: boolean }) => {
-      if (!parts.length) await client.cleanups.$post({ json: { action: 'keep', rule: { in: folder.id }, later: true } })
+      if (!parts.length) await run(client.sweep({ payload: { action: 'keep', rule: { in: folder.id }, later: true } }))
       for (const part of parts) {
-        const { id } = await parseResponse(client.folders.$post({ json: { name: `${folder.name}/${part.name}` } }))
-        await client.cleanups.$post({
-          json: { action: 'folder', rule: { from: part.from, in: folder.id }, folders: [id], future },
-        })
+        const { id } = await run(client.create({ payload: { name: `${folder.name}/${part.name}` } }))
+        await run(
+          client.sweep({
+            payload: { action: 'folder', rule: { from: part.from, in: folder.id }, folders: [id], future },
+          }),
+        )
       }
     },
     onMutate: () => cache.setQueryData(cleanups.queryKey, (data) => data && { ...data, split: null }),

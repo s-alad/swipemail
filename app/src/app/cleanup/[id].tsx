@@ -51,7 +51,7 @@ export default function Done() {
             }
             outline
             busy={restore.isPending}
-            onPress={() => restore.mutate(id)}
+            onPress={() => restore.mutate(+id)}
           />
         </>
       )}

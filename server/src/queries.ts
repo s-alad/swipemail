@@ -1,7 +1,8 @@
 import { and, desc, eq, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
 import { db } from './db.ts'
 import { account } from './auth-schema.ts'
-import { cleanup, email, swipe, type Action, type Rule, type Sort } from './schema.ts'
+import type { Action, Rule, Sort } from './api.ts'
+import { cleanup, email, swipe } from './schema.ts'
 
 export async function google(user: string) {
   const [{ id }] = await db

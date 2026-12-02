@@ -9,7 +9,7 @@ The goal is a real product, so decisions are made for the long term.
 ## Stack (agreed)
 
 - App: Expo (SDK 58) with Expo Router, Better Auth's Expo plugin.
-- Server: Hono on Node 26, Better Auth with Google sign-in only (tokens encrypted).
+- Server: Effect (HTTP API and typed client) on Node 26, Better Auth with Google sign-in only (tokens encrypted).
 - Mail: Gmail API (`@googleapis/gmail`) first. IMAP (ImapFlow) is a later second backend for other providers.
 - Data: Postgres through Drizzle, run locally by devenv.
 - Repo: npm workspaces (`app/`, `server/`), devenv in `.nixdev/`.

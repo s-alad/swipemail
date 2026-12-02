@@ -1,11 +1,13 @@
-import { z } from 'zod'
+import { Schema } from 'effect'
 
-export const env = z
-  .object({
-    DATABASE_URL: z.url(),
-    BETTER_AUTH_SECRET: z.string().min(32),
-    BETTER_AUTH_URL: z.url(),
-    GOOGLE_CLIENT_ID: z.string().min(1),
-    GOOGLE_CLIENT_SECRET: z.string().min(1),
-  })
-  .parse(process.env)
+const url = Schema.String.check(Schema.makeFilter((text) => URL.canParse(text)))
+
+export const env = Schema.decodeUnknownSync(
+  Schema.Struct({
+    DATABASE_URL: url,
+    BETTER_AUTH_SECRET: Schema.String.check(Schema.isMinLength(32)),
+    BETTER_AUTH_URL: url,
+    GOOGLE_CLIENT_ID: Schema.NonEmptyString,
+    GOOGLE_CLIENT_SECRET: Schema.NonEmptyString,
+  }),
+)(process.env)

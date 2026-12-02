@@ -13,8 +13,7 @@ export const flip = <T>(list: T[], item: T) =>
 
 export const count = (n: number) => n.toLocaleString('en-US')
 
-export const day = (date: string) =>
-  new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+export const day = (date: Date) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
 export const path = (name: string) => name.split('/').join(' / ')
 

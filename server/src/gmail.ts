@@ -1,7 +1,7 @@
 import { gmail, auth, type gmail_v1 } from '@googleapis/gmail'
 import { simpleParser } from 'mailparser'
 import { decode } from 'he'
-import type { Action, Rule } from './schema.ts'
+import type { Action, Rule } from './api.ts'
 
 export type Api = gmail_v1.Gmail
 
