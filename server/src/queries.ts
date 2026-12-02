@@ -1,40 +1,120 @@
 import { and, desc, eq, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
+import { Effect } from 'effect'
 import { db } from './db.ts'
 import { account } from './auth-schema.ts'
 import type { Action, Rule, Sort } from './api.ts'
-import { cleanup, email, swipe } from './schema.ts'
+import { cleanup, email, mailbox, swipe } from './schema.ts'
 
-export async function google(user: string) {
-  const [{ id }] = await db
-    .select({ id: account.id })
-    .from(account)
-    .where(and(eq(account.userId, user), eq(account.providerId, 'google')))
-  return id
-}
+export const google = (user: string) =>
+  query(async () => {
+    const [{ id }] = await db
+      .select({ id: account.id })
+      .from(account)
+      .where(and(eq(account.userId, user), eq(account.providerId, 'google')))
+    return id
+  })
 
-export const cards = (user: string) => db.$count(swipe, single(user))
+export const cards = (user: string) => query(() => db.$count(swipe, single(user)))
 
-export async function kept(user: string) {
-  const rows = await db
-    .select({ id: swipe.emailId })
-    .from(swipe)
-    .where(and(eq(swipe.userId, user), eq(swipe.action, 'keep')))
-  return new Set(rows.map((row) => row.id))
-}
+export const kept = (user: string) =>
+  query(async () => {
+    const rows = await db
+      .select({ id: swipe.emailId })
+      .from(swipe)
+      .where(and(eq(swipe.userId, user), eq(swipe.action, 'keep')))
+    return new Set(rows.map((row) => row.id))
+  })
 
-export const remember = (row: typeof email.$inferInsert) => db.insert(email).values(row).onConflictDoNothing()
+export const remember = ({ id, userId, ...row }: typeof email.$inferInsert) =>
+  query(() =>
+    db
+      .insert(email)
+      .values({ id, userId, ...row })
+      .onConflictDoUpdate({ target: [email.userId, email.id], set: row }),
+  )
 
-export const record = (row: typeof swipe.$inferInsert) => db.insert(swipe).values(row)
+export const queue = (user: string, found: { id: string; thread: string }[], labels: string[]) =>
+  query(async () => {
+    if (!found.length) return 0
+    const added = await db
+      .insert(email)
+      .values(found.map((mail) => ({ ...mail, userId: user, labels })))
+      .onConflictDoNothing()
+      .returning({ id: email.id })
+    return added.length
+  })
 
-export async function last(user: string, id: string) {
-  const [row] = await db
-    .select()
-    .from(swipe)
-    .where(and(single(user), eq(swipe.emailId, id)))
-  return row
-}
+export const pending = (user: string, skip: string[], limit: number) =>
+  query(async () => {
+    const rows = await db
+      .select({ id: email.id })
+      .from(email)
+      .where(
+        and(eq(email.userId, user), isNull(email.embedding), sql`not (${email.id} = any(${sql.param(skip)}::text[]))`),
+      )
+      .orderBy(desc(email.id))
+      .limit(limit)
+    return rows.map((row) => row.id)
+  })
 
-export const undo = (id: number) => db.delete(swipe).where(eq(swipe.id, id))
+export const forget = (user: string, id: string) =>
+  query(() => db.delete(email).where(and(eq(email.userId, user), eq(email.id, id))))
+
+export const replied = (user: string, threads: string[]) =>
+  query(() =>
+    db.execute(sql`
+      update email set replied = true
+      where user_id = ${user} and not replied and thread = any(${sql.param(threads)}::text[])`),
+  )
+
+export const bookmark = (user: string) =>
+  query(async () => {
+    const [row] = await db.select().from(mailbox).where(eq(mailbox.userId, user))
+    return row?.history
+  })
+
+export const mark = (user: string, history: string) =>
+  query(() =>
+    db
+      .insert(mailbox)
+      .values({ userId: user, history })
+      .onConflictDoUpdate({ target: mailbox.userId, set: { history } }),
+  )
+
+export const nudge = (user: string) => query(() => db.execute(sql`select pg_notify('learn', ${user})`))
+
+export const unread = () =>
+  query(async () => {
+    const rows = await db.selectDistinct({ user: email.userId }).from(email).where(isNull(email.embedding))
+    return rows.map((row) => row.user)
+  })
+
+export const reading = (user: string) =>
+  query(async () => ({
+    read: await db.$count(email, and(eq(email.userId, user), isNotNull(email.embedding))),
+    listed: await db.$count(email, eq(email.userId, user)),
+  }))
+
+export const record = (row: typeof swipe.$inferInsert) =>
+  query(() => {
+    const guessed = and(eq(email.userId, row.userId), eq(email.id, row.emailId))
+    return db.insert(swipe).values({
+      ...row,
+      guess: sql`(${db.select({ guess: email.guess }).from(email).where(guessed)})`,
+      sure: sql`(${db.select({ sure: email.sure }).from(email).where(guessed)})`,
+    })
+  })
+
+export const last = (user: string, id: string) =>
+  query(async () => {
+    const [row] = await db
+      .select()
+      .from(swipe)
+      .where(and(single(user), eq(swipe.emailId, id)))
+    return row
+  })
+
+export const undo = (id: number) => query(() => db.delete(swipe).where(eq(swipe.id, id)))
 
 export const folders = (user: string, from: string) =>
   run<{ id: string; same: boolean }>(sql`
@@ -98,58 +178,65 @@ export const split = (user: string) =>
     limit 1`)
 
 export const done = (user: string) =>
-  db
-    .select({
-      id: cleanup.id,
-      action: cleanup.action,
-      rule: cleanup.rule,
-      folders: cleanup.folders,
-      ranAt: cleanup.ranAt,
-      count: db.$count(swipe, eq(swipe.cleanupId, cleanup.id)),
-    })
-    .from(cleanup)
-    .where(and(eq(cleanup.userId, user), isNotNull(cleanup.ranAt)))
-    .orderBy(desc(cleanup.ranAt))
+  query(() =>
+    db
+      .select({
+        id: cleanup.id,
+        action: cleanup.action,
+        rule: cleanup.rule,
+        folders: cleanup.folders,
+        ranAt: cleanup.ranAt,
+        count: db.$count(swipe, eq(swipe.cleanupId, cleanup.id)),
+      })
+      .from(cleanup)
+      .where(and(eq(cleanup.userId, user), isNotNull(cleanup.ranAt)))
+      .orderBy(desc(cleanup.ranAt)),
+  )
 
-export async function plan(user: string, job: { action: Sort; rule: Rule; folders: string[]; later: boolean }) {
-  await db
-    .delete(cleanup)
-    .where(
-      and(
-        eq(cleanup.userId, user),
-        isNull(cleanup.ranAt),
-        sql`${cleanup.rule}->>'from' is not distinct from ${job.rule.from ?? null}`,
-        sql`${cleanup.rule}->>'in' is not distinct from ${job.rule.in ?? null}`,
-      ),
-    )
-  const [{ id }] = await db
-    .insert(cleanup)
-    .values({ ...job, userId: user, ranAt: job.later ? null : new Date() })
-    .returning({ id: cleanup.id })
-  return id
-}
+export const plan = (user: string, job: { action: Sort; rule: Rule; folders: string[]; later: boolean }) =>
+  query(async () => {
+    await db
+      .delete(cleanup)
+      .where(
+        and(
+          eq(cleanup.userId, user),
+          isNull(cleanup.ranAt),
+          sql`${cleanup.rule}->>'from' is not distinct from ${job.rule.from ?? null}`,
+          sql`${cleanup.rule}->>'in' is not distinct from ${job.rule.in ?? null}`,
+        ),
+      )
+    const [{ id }] = await db
+      .insert(cleanup)
+      .values({ ...job, userId: user, ranAt: job.later ? null : new Date() })
+      .returning({ id: cleanup.id })
+    return id
+  })
 
 export const sweep = (user: string, id: number, ids: string[], action: Sort, folders: string[]) =>
-  db.execute(sql`
-    insert into swipe (user_id, email_id, action, folders, cleanup_id)
-    select ${user}, email_id, ${action}, ${sql.param(folders)}::text[], ${id}
-    from unnest(${sql.param(ids)}::text[]) with ordinality as found (email_id, position)
-    order by position`)
+  query(() =>
+    db.execute(sql`
+      insert into swipe (user_id, email_id, action, folders, cleanup_id)
+      select ${user}, email_id, ${action}, ${sql.param(folders)}::text[], ${id}
+      from unnest(${sql.param(ids)}::text[]) with ordinality as found (email_id, position)
+      order by position`),
+  )
 
-export async function job(user: string, id: number) {
-  const [row] = await db
-    .select()
-    .from(cleanup)
-    .where(and(eq(cleanup.userId, user), eq(cleanup.id, id)))
-  return row
-}
+export const job = (user: string, id: number) =>
+  query(async () => {
+    const [row] = await db
+      .select()
+      .from(cleanup)
+      .where(and(eq(cleanup.userId, user), eq(cleanup.id, id)))
+    return row
+  })
 
-export async function sorted(id: number) {
-  const rows = await db.select({ id: swipe.emailId }).from(swipe).where(eq(swipe.cleanupId, id)).orderBy(swipe.id)
-  return rows.map((row) => row.id)
-}
+export const sorted = (id: number) =>
+  query(async () => {
+    const rows = await db.select({ id: swipe.emailId }).from(swipe).where(eq(swipe.cleanupId, id)).orderBy(swipe.id)
+    return rows.map((row) => row.id)
+  })
 
-export const drop = (id: number) => db.delete(cleanup).where(eq(cleanup.id, id))
+export const drop = (id: number) => query(() => db.delete(cleanup).where(eq(cleanup.id, id)))
 
 export const progress = (user: string) =>
   run<{ round: number; action: Action; count: number; cleanups: number }>(sql`
@@ -166,4 +253,6 @@ export const progress = (user: string) =>
 
 const single = (user: string) => and(eq(swipe.userId, user), isNull(swipe.cleanupId), ne(swipe.action, 'unsubscribe'))
 
-const run = async <T extends Record<string, unknown>>(query: SQL) => (await db.execute<T>(query)).rows
+const query = <A>(run: () => PromiseLike<A>) => Effect.promise(run)
+
+const run = <T extends Record<string, unknown>>(text: SQL) => query(async () => (await db.execute<T>(text)).rows)

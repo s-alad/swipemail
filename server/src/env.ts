@@ -9,5 +9,7 @@ export const env = Schema.decodeUnknownSync(
     BETTER_AUTH_URL: url,
     GOOGLE_CLIENT_ID: Schema.NonEmptyString,
     GOOGLE_CLIENT_SECRET: Schema.NonEmptyString,
+    ANTHROPIC_API_KEY: Schema.NonEmptyString,
+    VOYAGE_API_KEY: Schema.NonEmptyString,
   }),
 )(process.env)

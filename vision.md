@@ -21,7 +21,7 @@ The goal is a real product, so decisions are made for the long term.
 - `email`: provider-neutral metadata per message (sender, domain, subject, date, `List-Id`, `List-Unsubscribe`). Same fields for Gmail and IMAP.
 - `swipe`: one row per action, logged from day one so learning has history.
 - `rule` (later): approved bulk rules.
-- Email bodies are shown in the app but not stored at first (data size and Google's security review). Add body text with Postgres full-text search only if needed.
+- Email bodies are shown in the app and read by the background reader, but never stored. The reader keeps a one-sentence gist and a vector made from each email.
 
 ## Learning
 

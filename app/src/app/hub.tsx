@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { useQuery } from '@tanstack/react-query'
 import { StyleSheet } from 'react-native-unistyles'
 import { Archive, ChevronRight, Plus, Trash2 } from 'lucide-react-native'
-import { auth, cleanups, folders, mail, progress } from '../api'
+import { auth, cleanups, folders, mail, progress, reading } from '../api'
 import { Avatar, Chips, Find, FolderRow, Screen, Stat, Stats, Tabs, Tree } from '../ui'
 import { cap, count, evidence, past, phrase, sorted, sorts, sum, tally, verb, where } from '../util'
 import { colors } from '../theme'
@@ -31,6 +31,7 @@ export default function Hub() {
 function Progress() {
   const inbox = useQuery(mail).data
   const rows = sorted(useQuery(progress).data)
+  const read = useQuery(reading).data
   const email = auth.useSession().data?.user.email
   if (!inbox) return null
   const done = sum(rows)
@@ -54,6 +55,14 @@ function Progress() {
       <Stats rows={rows} />
       <Stat color={colors.edge} label="still to sort" value={inbox.left} muted />
       <View style={styles.rounds}>
+        {read && (
+          <View style={styles.row}>
+            <Text style={styles.name}>emails read</Text>
+            <Text style={styles.muted}>
+              {count(read.read)} of {count(read.listed)}
+            </Text>
+          </View>
+        )}
         {Array.from({ length: round }, (_, i) => round - i).map((n) => (
           <View key={n} style={styles.row}>
             <Text style={styles.name}>round {n}</Text>

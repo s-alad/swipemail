@@ -164,6 +164,9 @@ export const api = HttpApi.make('swipemail').add(
       }),
       HttpApiEndpoint.get('rows', '/rows', { query: { ids: strings }, success: list(row) }),
       HttpApiEndpoint.get('progress', '/progress', { success: progress }),
+      HttpApiEndpoint.get('reading', '/reading', {
+        success: Schema.Struct({ read: Schema.Number, listed: Schema.Number }),
+      }),
     )
     .middleware(Authed),
 )

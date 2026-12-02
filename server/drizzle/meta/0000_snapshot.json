@@ -1,5 +1,5 @@
 {
-  "id": "930aeff7-1510-4efd-bfe4-cffdd202d13e",
+  "id": "73749690-ac10-455b-ac9d-9a3dc4b9709c",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -438,29 +438,35 @@
           "primaryKey": false,
           "notNull": true
         },
+        "thread": {
+          "name": "thread",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "from": {
           "name": "from",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "domain": {
           "name": "domain",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "subject": {
           "name": "subject",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "date": {
           "name": "date",
           "type": "timestamp",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "list": {
           "name": "list",
@@ -472,7 +478,7 @@
           "name": "unsubscribe",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "labels": {
           "name": "labels",
@@ -491,7 +497,8 @@
           "name": "replied",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": false
         },
         "gist": {
           "name": "gist",

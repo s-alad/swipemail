@@ -77,6 +77,11 @@ export const cleanups = queryOptions({
   staleTime: Infinity,
 })
 export const progress = queryOptions({ queryKey: ['progress'], queryFn: () => run(client.progress()) })
+export const reading = queryOptions({
+  queryKey: ['reading'],
+  queryFn: () => run(client.reading()),
+  refetchInterval: 5000,
+})
 
 export const group = (by: { rule?: Rule; cleanup?: number; folder?: string }) =>
   infiniteQueryOptions({

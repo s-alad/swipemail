@@ -27,7 +27,7 @@ export default function Index() {
         label="continue with google"
         onPress={() => auth.signIn.social({ provider: 'google', callbackURL: Linking.createURL('/') })}
       />
-      <Text style={styles.small}>swipemail never saves what's inside your emails.</Text>
+      <Text style={styles.small}>swipemail never stores the body of your emails.</Text>
     </View>
   )
 }

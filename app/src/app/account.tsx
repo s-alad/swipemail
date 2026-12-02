@@ -35,8 +35,8 @@ export default function Account() {
         </Pressable>
       </View>
       <Text style={styles.text}>
-        swipemail keeps who each email is from, its subject, its date and what you did with it. It never saves what's
-        inside.
+        swipemail keeps who each email is from, its subject, its date, a one-sentence description and what you did with
+        it. It never stores the body.
       </Text>
       <Button label="erase everything swipemail knows about me" color={colors.delete} outline onPress={leave.erase} />
       <Text style={styles.small}>This signs you out. Your Gmail isn't touched.</Text>

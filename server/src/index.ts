@@ -8,95 +8,121 @@ import { api, Authed, Session } from './api.ts'
 import { auth } from './auth.ts'
 import * as gmail from './gmail.ts'
 import * as queries from './queries.ts'
+import * as reader from './reader.ts'
 
 const routes = HttpApiBuilder.group(api, 'routes', (handlers) =>
   handlers.handleAll({
-    deck: run(async ({ user, api }) => {
-      const skip = await queries.kept(user)
+    deck: Effect.fn(function* () {
+      const { user, api } = yield* Session
+      const skip = yield* queries.kept(user)
+      yield* reader.open(user, api)
       return {
-        ids: await gmail.find(api, { labelIds: ['INBOX'] }, skip, 20),
-        left: (await gmail.total(api)) - skip.size,
-        cards: await queries.cards(user),
+        ids: yield* gmail.find(api, { labelIds: ['INBOX'] }, skip, 20),
+        left: (yield* gmail.total(api)) - skip.size,
+        cards: yield* queries.cards(user),
       }
-    }),
-    swipe: run(async ({ user, api }, { params: { id, action }, payload: { folders } }) => {
-      const open = action === 'unsubscribe' ? await gmail.unsubscribe(api, id) : null
-      await gmail.move(api, [id], action, folders)
-      await queries.record({ userId: user, emailId: id, action, folders })
+    }, Effect.orDie),
+    swipe: Effect.fn(function* ({ params: { id, action }, payload: { folders } }) {
+      const { user, api } = yield* Session
+      const open = action === 'unsubscribe' ? yield* gmail.unsubscribe(api, id) : null
+      yield* gmail.move(api, [id], action, folders)
+      yield* queries.record({ userId: user, emailId: id, action, folders })
+      yield* queries.nudge(user)
       return { open }
-    }),
-    email: run(async ({ user, api }, { params }) => {
-      const mail = await gmail.read(api, params.id)
+    }, Effect.orDie),
+    email: Effect.fn(function* ({ params }) {
+      const { user, api } = yield* Session
+      const mail = yield* gmail.read(api, params.id)
       const { text, html, name, ...row } = mail
-      await queries.remember({ ...row, userId: user })
-      const like = await gmail.find(api, gmail.search({ from: mail.from }), await queries.kept(user))
+      yield* queries.remember({ ...row, userId: user })
+      const like = yield* gmail.find(api, gmail.search({ from: mail.from }), yield* queries.kept(user))
       return { ...mail, like: like.length }
+    }, Effect.orDie),
+    undo: Effect.fn(function* ({ params }) {
+      const { user, api } = yield* Session
+      const last = yield* queries.last(user, params.id)
+      yield* gmail.move(api, [last.emailId], last.action, last.folders, true)
+      yield* queries.undo(last.id)
+      yield* queries.nudge(user)
+    }, Effect.orDie),
+    folders: Effect.fn(function* () {
+      return yield* gmail.folders((yield* Session).api)
+    }, Effect.orDie),
+    suggested: Effect.fn(function* ({ query }) {
+      return yield* queries.folders((yield* Session).user, query.from)
     }),
-    undo: run(async ({ user, api }, { params }) => {
-      const last = await queries.last(user, params.id)
-      await gmail.move(api, [last.emailId], last.action, last.folders, true)
-      await queries.undo(last.id)
-    }),
-    folders: run(({ api }) => gmail.folders(api)),
-    suggested: run(({ user }, { query }) => queries.folders(user, query.from)),
-    create: run(async ({ api }, { payload }) => ({ id: await gmail.folder(api, payload.name) })),
-    rename: run(async ({ api }, { params: { id }, payload }) => {
-      await gmail.rename(api, id, payload.name)
+    create: Effect.fn(function* ({ payload }) {
+      return { id: yield* gmail.folder((yield* Session).api, payload.name) }
+    }, Effect.orDie),
+    rename: Effect.fn(function* ({ params: { id }, payload }) {
+      yield* gmail.rename((yield* Session).api, id, payload.name)
       return { id }
-    }),
-    rule: run(async ({ api }, { params: { id }, payload: { rule } }) => {
-      await gmail.stop(api, id)
-      if (rule) await gmail.send(api, id, rule)
-    }),
-    cleanups: run(async ({ user, api }) => {
-      const skip = await queries.kept(user)
-      const counted = await Promise.all(
-        (await queries.suggest(user)).map(async (s) => ({
-          ...s,
-          count: (await gmail.find(api, gmail.search({ from: s.from }), skip)).length,
-        })),
+    }, Effect.orDie),
+    rule: Effect.fn(function* ({ params: { id }, payload: { rule } }) {
+      const { api } = yield* Session
+      yield* gmail.stop(api, id)
+      if (rule) yield* gmail.send(api, id, rule)
+    }, Effect.orDie),
+    cleanups: Effect.fn(function* () {
+      const { user, api } = yield* Session
+      const skip = yield* queries.kept(user)
+      const counted = yield* Effect.forEach(
+        yield* queries.suggest(user),
+        (s) =>
+          Effect.map(gmail.find(api, gmail.search({ from: s.from }), skip), (found) => ({ ...s, count: found.length })),
+        { concurrency: 10 },
       )
       return {
-        split: await split(user, api),
+        split: yield* split(user, api),
         suggested: counted
           .filter((s) => s.count >= 5)
           .sort((a, b) => b.count - a.count)
           .slice(0, 10),
-        done: await queries.done(user),
+        done: yield* queries.done(user),
       }
-    }),
-    sweep: run(async ({ user, api }, { payload: { folders = [], later = false, ...job } }) => {
-      const id = await queries.plan(user, { ...job, folders, later })
+    }, Effect.orDie),
+    sweep: Effect.fn(function* ({ payload: { folders = [], later = false, ...job } }) {
+      const { user, api } = yield* Session
+      const id = yield* queries.plan(user, { ...job, folders, later })
       if (later) return { open: null }
-      const ids = await gmail.find(api, gmail.search(job.rule), await queries.kept(user))
-      await queries.sweep(user, id, ids, job.action, folders)
-      await gmail.move(api, ids, job.action, folders, false, job.rule.in)
-      if (job.future && job.rule.in) await gmail.stop(api, job.rule.in, job.rule.from)
-      if (job.future) await Promise.all(folders.map((folder) => gmail.send(api, folder, job.rule)))
+      const ids = yield* gmail.find(api, gmail.search(job.rule), yield* queries.kept(user))
+      yield* queries.sweep(user, id, ids, job.action, folders)
+      yield* gmail.move(api, ids, job.action, folders, false, job.rule.in)
+      if (job.future && job.rule.in) yield* gmail.stop(api, job.rule.in, job.rule.from)
+      if (job.future) yield* Effect.forEach(folders, (folder) => gmail.send(api, folder, job.rule), { discard: true })
       if (!job.unsubscribe || !ids.length) return { open: null }
-      await queries.record({ userId: user, emailId: ids[0], action: 'unsubscribe' })
-      return { open: await gmail.unsubscribe(api, ids[0]) }
-    }),
-    restore: run(async ({ user, api }, { params: { id } }) => {
-      const done = await queries.job(user, id)
-      await gmail.move(api, await queries.sorted(id), done.action, done.folders, true, done.rule.in)
-      await queries.drop(id)
-    }),
-    group: run(async ({ user, api }, { query: { offset = 0, ...by } }) => {
+      yield* queries.record({ userId: user, emailId: ids[0], action: 'unsubscribe' })
+      return { open: yield* gmail.unsubscribe(api, ids[0]) }
+    }, Effect.orDie),
+    restore: Effect.fn(function* ({ params: { id } }) {
+      const { user, api } = yield* Session
+      const done = yield* queries.job(user, id)
+      yield* gmail.move(api, yield* queries.sorted(id), done.action, done.folders, true, done.rule.in)
+      yield* queries.drop(id)
+    }, Effect.orDie),
+    group: Effect.fn(function* ({ query: { offset = 0, ...by } }) {
+      const { user, api } = yield* Session
       const ids = by.cleanup
-        ? await queries.sorted(by.cleanup)
+        ? yield* queries.sorted(by.cleanup)
         : by.folder
-          ? await gmail.find(api, { labelIds: [by.folder] }, undefined, offset + 20)
-          : await gmail.find(api, gmail.search(by.rule ?? {}), await queries.kept(user))
+          ? yield* gmail.find(api, { labelIds: [by.folder] }, undefined, offset + 20)
+          : yield* gmail.find(api, gmail.search(by.rule ?? {}), yield* queries.kept(user))
       return {
         ids,
         count: ids.length,
-        since: (await rows(api, ids.slice(-1)))[0]?.date ?? null,
-        emails: await rows(api, ids.slice(offset, offset + 20)),
+        since: (yield* rows(api, ids.slice(-1)))[0]?.date ?? null,
+        emails: yield* rows(api, ids.slice(offset, offset + 20)),
       }
+    }, Effect.orDie),
+    rows: Effect.fn(function* ({ query }) {
+      return yield* rows((yield* Session).api, query.ids)
+    }, Effect.orDie),
+    progress: Effect.fn(function* () {
+      return yield* queries.progress((yield* Session).user)
     }),
-    rows: run(({ api }, { query }) => rows(api, query.ids)),
-    progress: run(({ user }) => queries.progress(user)),
+    reading: Effect.fn(function* () {
+      return yield* queries.reading((yield* Session).user)
+    }),
   }),
 )
 
@@ -105,9 +131,8 @@ const authed = Layer.succeed(Authed, (effect) =>
     const headers = new Headers((yield* HttpServerRequest.HttpServerRequest).headers)
     const session = yield* Effect.promise(() => auth.api.getSession({ headers }))
     if (!session) return yield* new HttpApiError.Unauthorized()
-    const { accessToken } = yield* Effect.promise(async () =>
-      auth.api.getAccessToken({ body: { accountId: await queries.google(session.user.id) }, headers }),
-    )
+    const accountId = yield* queries.google(session.user.id)
+    const { accessToken } = yield* Effect.promise(() => auth.api.getAccessToken({ body: { accountId }, headers }))
     return yield* Effect.provideService(effect, Session, { user: session.user.id, api: gmail.client(accessToken) })
   }),
 )
@@ -115,6 +140,7 @@ const authed = Layer.succeed(Authed, (effect) =>
 Layer.mergeAll(
   HttpApiBuilder.layer(api).pipe(Layer.provide(routes), Layer.provide(authed)),
   HttpRouter.add('*', '/api/auth/*', HttpEffect.fromWebHandler(auth.handler)),
+  Layer.effectDiscard(reader.resume),
 ).pipe(
   Layer.provide(HttpRouter.cors({ allowedOrigins: ['http://localhost:8081'], credentials: true })),
   HttpRouter.serve,
@@ -123,24 +149,23 @@ Layer.mergeAll(
   NodeRuntime.runMain,
 )
 
-function run<I, A>(f: (session: Session['Service'], input: I) => Promise<A>) {
-  return (input: I) => Session.use((session) => Effect.promise(() => f(session, input)))
-}
+const rows = (api: gmail.Api, ids: string[]) => Effect.forEach(ids, (id) => gmail.meta(api, id), { concurrency: 10 })
 
-const rows = (api: gmail.Api, ids: string[]) => Promise.all(ids.map((id) => gmail.meta(api, id)))
-
-async function split(user: string, api: gmail.Api) {
-  const [found] = await queries.split(user)
+const split = Effect.fn(function* (user: string, api: gmail.Api) {
+  const [found] = yield* queries.split(user)
   if (!found) return null
-  const parts = await Promise.all(
-    found.senders.slice(0, 5).map(async (from) => ({
-      from,
-      name: parse(from).domainWithoutSuffix ?? from,
-      count: (await gmail.find(api, gmail.search({ from, in: found.folder }))).length,
-    })),
+  const parts = yield* Effect.forEach(
+    found.senders.slice(0, 5),
+    (from) =>
+      Effect.map(gmail.find(api, gmail.search({ from, in: found.folder })), (ids) => ({
+        from,
+        name: parse(from).domainWithoutSuffix ?? from,
+        count: ids.length,
+      })),
+    { concurrency: 5 },
   )
   const worth = parts.filter(
     (part, i) => part.count >= 20 && parts.findIndex((other) => other.name === part.name) === i,
   )
   return worth.length < 2 ? null : { folder: found.folder, parts: worth }
-}
+})

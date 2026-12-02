@@ -1,9 +1,13 @@
 import { gmail, auth, type gmail_v1 } from '@googleapis/gmail'
-import { simpleParser } from 'mailparser'
+import { simpleParser, type ParsedMail } from 'mailparser'
 import { decode } from 'he'
+import { Data, Effect, Schedule } from 'effect'
 import type { Action, Rule } from './api.ts'
 
 export type Api = gmail_v1.Gmail
+export type Query = { q?: string; labelIds?: string[]; includeSpamTrash?: boolean }
+
+export class GmailError extends Data.TaggedError('GmailError')<{ status: number; message: string }> {}
 
 const userId = 'me'
 
@@ -13,19 +17,30 @@ export function client(token: string) {
   return gmail({ version: 'v1', auth: oauth })
 }
 
-export async function find(
+export const page = (api: Api, query: Query, pageToken?: string) =>
+  call(() => api.users.messages.list({ userId, maxResults: 500, pageToken, ...query })).pipe(
+    Effect.map(({ data }) => ({
+      found: (data.messages ?? []).map((m) => ({ id: m.id!, thread: m.threadId! })),
+      next: data.nextPageToken ?? undefined,
+    })),
+  )
+
+export const scan = (
   api: Api,
-  query: { q?: string; labelIds?: string[] },
+  query: Query,
   skip = new Set<string>(),
   max = Infinity,
   pageToken?: string,
-): Promise<string[]> {
-  const { data } = await api.users.messages.list({ userId, maxResults: 500, pageToken, ...query })
-  const ids = (data.messages ?? []).map((m) => m.id!).filter((id) => !skip.has(id))
-  return ids.length >= max || !data.nextPageToken
-    ? ids.slice(0, max)
-    : [...ids, ...(await find(api, query, skip, max - ids.length, data.nextPageToken))]
-}
+): Effect.Effect<{ id: string; thread: string }[], GmailError> =>
+  Effect.gen(function* () {
+    const { found, next } = yield* page(api, query, pageToken)
+    const fresh = found.filter((m) => !skip.has(m.id))
+    return fresh.length >= max || !next
+      ? fresh.slice(0, max)
+      : [...fresh, ...(yield* scan(api, query, skip, max - fresh.length, next))]
+  })
+
+export const find = (...args: Parameters<typeof scan>) => Effect.map(scan(...args), (found) => found.map((m) => m.id))
 
 export function search({ in: folder = 'INBOX', older, ...rule }: Rule) {
   const { from, query, negatedQuery } = criteria(rule)
@@ -37,35 +52,29 @@ export function search({ in: folder = 'INBOX', older, ...rule }: Rule) {
   }
 }
 
-export async function read(api: Api, id: string) {
-  const { data } = await api.users.messages.get({ userId, id, format: 'raw' })
-  const mail = await simpleParser(Buffer.from(data.raw!, 'base64url'))
-  const { address = '', name = '' } = mail.from?.value[0] ?? {}
-  const from = address.toLowerCase()
-  const list = mail.headers.get('list') as
-    | { id?: { name?: string }; unsubscribe?: { url?: string; mail?: string } }
-    | undefined
+export const read = Effect.fn(function* (api: Api, id: string) {
+  const { data } = yield* call(() => api.users.messages.get({ userId, id, format: 'raw' }))
+  const mail = yield* Effect.tryPromise({
+    try: () => simpleParser(Buffer.from(data.raw!, 'base64url')),
+    catch: (cause) => new GmailError({ status: 0, message: String(cause) }),
+  })
   return {
     id,
-    from,
-    name,
-    domain: from.split('@')[1] ?? '',
+    thread: data.threadId!,
+    ...origin(mail),
     subject: mail.subject ?? '',
     date: mail.date ?? new Date(),
-    list: list?.id?.name ?? null,
-    unsubscribe: Boolean(list?.unsubscribe?.url ?? list?.unsubscribe?.mail),
+    labels: data.labelIds ?? [],
+    attachments: mail.attachments.length > 0,
     html: mail.html || null,
     text: mail.text?.replace(/\s*\n\s*/g, '\n').trim() || data.snippet || '',
   }
-}
+})
 
-export async function meta(api: Api, id: string) {
-  const { data } = await api.users.messages.get({
-    userId,
-    id,
-    format: 'metadata',
-    metadataHeaders: ['From', 'Subject'],
-  })
+export const meta = Effect.fn(function* (api: Api, id: string) {
+  const { data } = yield* call(() =>
+    api.users.messages.get({ userId, id, format: 'metadata', metadataHeaders: ['From', 'Subject'] }),
+  )
   const from = header(data, 'From')
   return {
     id,
@@ -74,9 +83,9 @@ export async function meta(api: Api, id: string) {
     date: new Date(Number(data.internalDate)),
     snippet: decode(data.snippet ?? ''),
   }
-}
+})
 
-export async function move(api: Api, ids: string[], action: Action, folders: string[], back = false, source = 'INBOX') {
+export function move(api: Api, ids: string[], action: Action, folders: string[], back = false, source = 'INBOX') {
   const labels = {
     delete: [['TRASH'], [source]],
     archive: [[], [source]],
@@ -84,109 +93,161 @@ export async function move(api: Api, ids: string[], action: Action, folders: str
     keep: null,
     unsubscribe: null,
   }[action]
-  if (!labels) return
+  if (!labels) return Effect.void
   const [addLabelIds, removeLabelIds] = back ? labels.toReversed() : labels
-  if (ids.length === 1)
-    await api.users.messages.modify({ userId, id: ids[0], requestBody: { addLabelIds, removeLabelIds } })
-  else
-    await Promise.all(
-      Array.from({ length: Math.ceil(ids.length / 1000) }, (_, i) =>
-        api.users.messages.batchModify({
-          userId,
-          requestBody: { ids: ids.slice(i * 1000, i * 1000 + 1000), addLabelIds, removeLabelIds },
-        }),
-      ),
-    )
+  return ids.length === 1
+    ? call(() => api.users.messages.modify({ userId, id: ids[0], requestBody: { addLabelIds, removeLabelIds } }))
+    : Effect.forEach(
+        Array.from({ length: Math.ceil(ids.length / 1000) }, (_, i) => ids.slice(i * 1000, i * 1000 + 1000)),
+        (ids) =>
+          call(() => api.users.messages.batchModify({ userId, requestBody: { ids, addLabelIds, removeLabelIds } })),
+        { concurrency: 'unbounded', discard: true },
+      )
 }
 
-export async function unsubscribe(api: Api, id: string) {
-  const { data } = await api.users.messages.get({
-    userId,
-    id,
-    format: 'metadata',
-    metadataHeaders: ['List-Unsubscribe', 'List-Unsubscribe-Post'],
-  })
+export const unsubscribe = Effect.fn(function* (api: Api, id: string) {
+  const { data } = yield* call(() =>
+    api.users.messages.get({
+      userId,
+      id,
+      format: 'metadata',
+      metadataHeaders: ['List-Unsubscribe', 'List-Unsubscribe-Post'],
+    }),
+  )
   const links = [...header(data, 'List-Unsubscribe').matchAll(/<([^>]+)>/g)].map((m) => m[1])
   const https = links.find((link) => link.startsWith('https:'))
   if (https && /one-click/i.test(header(data, 'List-Unsubscribe-Post'))) {
-    const response = await fetch(https, {
-      method: 'POST',
-      body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
-    })
+    const response = yield* Effect.promise(() =>
+      fetch(https, { method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }) }),
+    )
     if (response.ok) return null
   }
   return https ?? links[0] ?? null
-}
+})
 
-export const total = async (api: Api) => (await api.users.labels.get({ userId, id: 'INBOX' })).data.messagesTotal ?? 0
-
-export async function folders(api: Api) {
-  const [labels, filters] = await Promise.all([
-    api.users.labels.list({ userId }),
-    api.users.settings.filters.list({ userId }),
-  ])
-  return Promise.all(
-    (labels.data.labels ?? [])
-      .filter((label) => label.type === 'user')
-      .map(async ({ id }) => {
-        const { data } = await api.users.labels.get({ userId, id: id! })
-        const filter = filing(filters.data, id!)
-        return {
-          id: id!,
-          name: data.name!,
-          total: data.messagesTotal ?? 0,
-          rule: filter
-            ? {
-                from: filter.criteria?.from ?? undefined,
-                subject: quoted(filter.criteria?.query),
-                not: quoted(filter.criteria?.negatedQuery),
-              }
-            : null,
-        }
-      }),
+export const total = (api: Api) =>
+  Effect.map(
+    call(() => api.users.labels.get({ userId, id: 'INBOX' })),
+    ({ data }) => data.messagesTotal ?? 0,
   )
-}
 
-export async function folder(api: Api, name: string) {
-  const { data } = await api.users.labels.list({ userId })
-  const ids = await Promise.all(
-    name.split('/').map(async (_, i, parts) => {
-      const path = parts.slice(0, i + 1).join('/')
-      const label =
-        data.labels?.find((label) => label.name?.toLowerCase() === path.toLowerCase()) ??
-        (
-          await api.users.labels.create({
-            userId,
-            requestBody: { name: path, labelListVisibility: 'labelShow', messageListVisibility: 'show' },
-          })
-        ).data
-      return label.id!
+export const history = (api: Api) =>
+  Effect.map(
+    call(() => api.users.getProfile({ userId })),
+    ({ data }) => data.historyId!,
+  )
+
+export const labels = (api: Api) =>
+  Effect.map(
+    call(() => api.users.labels.list({ userId })),
+    ({ data }) => (data.labels ?? []).filter((label) => label.type === 'user'),
+  )
+
+export const folders = Effect.fn(function* (api: Api) {
+  const [list, filters] = yield* Effect.all([labels(api), call(() => api.users.settings.filters.list({ userId }))], {
+    concurrency: 2,
+  })
+  return yield* Effect.forEach(
+    list,
+    Effect.fnUntraced(function* ({ id }) {
+      const { data } = yield* call(() => api.users.labels.get({ userId, id: id! }))
+      const filter = filing(filters.data, id!)
+      return {
+        id: id!,
+        name: data.name!,
+        total: data.messagesTotal ?? 0,
+        rule: filter
+          ? {
+              from: filter.criteria?.from ?? undefined,
+              subject: quoted(filter.criteria?.query),
+              not: quoted(filter.criteria?.negatedQuery),
+            }
+          : null,
+      }
     }),
+    { concurrency: 10 },
+  )
+})
+
+export const folder = Effect.fn(function* (api: Api, name: string) {
+  const { data } = yield* call(() => api.users.labels.list({ userId }))
+  const ids = yield* Effect.forEach(
+    name.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/')),
+    (path) => {
+      const label = data.labels?.find((label) => label.name?.toLowerCase() === path.toLowerCase())
+      return label
+        ? Effect.succeed(label.id!)
+        : Effect.map(
+            call(() =>
+              api.users.labels.create({
+                userId,
+                requestBody: { name: path, labelListVisibility: 'labelShow', messageListVisibility: 'show' },
+              }),
+            ),
+            ({ data }) => data.id!,
+          )
+    },
   )
   return ids.at(-1)!
-}
+})
 
-export async function rename(api: Api, id: string, name: string) {
-  const labels = (await api.users.labels.list({ userId })).data.labels!
-  const old = labels.find((label) => label.id === id)!.name!
-  await Promise.all(
-    labels
-      .filter((label) => label.id === id || label.name!.startsWith(`${old}/`))
-      .map((label) =>
+export const rename = Effect.fn(function* (api: Api, id: string, name: string) {
+  const { data } = yield* call(() => api.users.labels.list({ userId }))
+  const old = data.labels!.find((label) => label.id === id)!.name!
+  yield* Effect.forEach(
+    data.labels!.filter((label) => label.id === id || label.name!.startsWith(`${old}/`)),
+    (label) =>
+      call(() =>
         api.users.labels.patch({ userId, id: label.id!, requestBody: { name: name + label.name!.slice(old.length) } }),
       ),
+    { concurrency: 10, discard: true },
   )
-}
+})
 
 export const send = (api: Api, folder: string, rule: Rule) =>
-  api.users.settings.filters.create({
-    userId,
-    requestBody: { criteria: criteria(rule), action: { addLabelIds: [folder], removeLabelIds: ['INBOX'] } },
-  })
+  call(() =>
+    api.users.settings.filters.create({
+      userId,
+      requestBody: { criteria: criteria(rule), action: { addLabelIds: [folder], removeLabelIds: ['INBOX'] } },
+    }),
+  )
 
-export async function stop(api: Api, folder: string, from?: string) {
-  const old = filing((await api.users.settings.filters.list({ userId })).data, folder, from)
-  if (old) await api.users.settings.filters.delete({ userId, id: old.id! })
+export const stop = Effect.fn(function* (api: Api, folder: string, from?: string) {
+  const { data } = yield* call(() => api.users.settings.filters.list({ userId }))
+  const old = filing(data, folder, from)
+  if (old) yield* call(() => api.users.settings.filters.delete({ userId, id: old.id! }))
+})
+
+const call = <A>(request: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: request,
+    catch: (cause) =>
+      new GmailError({
+        status: cause instanceof Error && 'status' in cause && typeof cause.status === 'number' ? cause.status : 0,
+        message: String(cause),
+      }),
+  }).pipe(
+    Effect.retry({
+      schedule: Schedule.exponential('1 second'),
+      times: 5,
+      while: ({ status, message }) =>
+        status === 429 || status >= 500 || (status === 403 && /rate|quota/i.test(message)),
+    }),
+  )
+
+function origin(mail: ParsedMail) {
+  const { address = '', name = '' } = mail.from?.value[0] ?? {}
+  const from = address.toLowerCase()
+  const list = mail.headers.get('list') as
+    | { id?: { name?: string }; unsubscribe?: { url?: string; mail?: string } }
+    | undefined
+  return {
+    from,
+    name,
+    domain: from.split('@')[1] ?? '',
+    list: list?.id?.name ?? null,
+    unsubscribe: Boolean(list?.unsubscribe?.url ?? list?.unsubscribe?.mail),
+  }
 }
 
 const header = (data: gmail_v1.Schema$Message, name: string) =>
