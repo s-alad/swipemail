@@ -246,17 +246,30 @@ export const Stats = ({ rows }: { rows: Progress }) => (
     <Stat color={colors.delete} label="deleted" value={tally(rows, 'delete')} />
     <Stat color={colors.archive} label="archived" value={tally(rows, 'archive')} />
     <Stat color={colors.folder} label="filed in folders" value={tally(rows, 'folder')} />
-    <Stat color={colors.keep} label="kept in inbox" value={tally(rows, 'keep')} />
+    <Stat color={colors.keep} label="kept in inbox" value={tally(rows, 'keep') + tally(rows, 'read')} />
   </>
 )
 
-export function Quad({ width, height, lit, quiet }: { width: number; height: number; lit?: string; quiet?: boolean }) {
+export function Quad({
+  width,
+  height,
+  lit,
+  quiet,
+  split,
+}: {
+  width: number
+  height: number
+  lit?: string
+  quiet?: boolean
+  split?: boolean
+}) {
   return (
     <Svg width={width} height={height}>
       {(
         [
           ['unsubscribe', [0, 0, width, 0]],
-          ['keep', [width, 0, width, height]],
+          ['keep', [width, 0, width, split ? height / 2 : height]],
+          ...(split ? ([['read', [width, height / 2, width, height]]] as const) : []),
           ['delete', [0, height, 0, 0]],
           ['archive', [0, height, width / 2, height]],
           ['folder', [width, height, width / 2, height]],

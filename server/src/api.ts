@@ -8,7 +8,7 @@ import * as HttpApiMiddleware from 'effect/http-api/HttpApiMiddleware'
 import type { Api } from './gmail.ts'
 
 export const sorts = ['keep', 'delete', 'archive', 'folder'] as const
-export const actions = [...sorts, 'unsubscribe'] as const
+export const actions = [...sorts, 'read', 'unsubscribe'] as const
 export type Sort = (typeof sorts)[number]
 export type Action = (typeof actions)[number]
 

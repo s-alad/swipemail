@@ -13,6 +13,7 @@ export const colors = {
   archive: '#2f7bff',
   folder: '#9b5cff',
   keep: '#00c46a',
+  read: '#00bcd4',
   unsubscribe: '#ffb300',
 }
 

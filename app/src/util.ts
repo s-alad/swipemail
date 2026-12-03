@@ -1,6 +1,7 @@
 import type { Action, Cleanups, Folder, Progress, Rule } from './api'
 
 export const sorts = ['delete', 'archive', 'folder', 'keep'] as const
+export const moves = [...sorts, 'read'] as const
 
 export const sum = (rows: { count: number }[]) => rows.reduce((n, row) => n + row.count, 0)
 
@@ -46,11 +47,15 @@ export const phrase = (rule: Rule) =>
 
 export const verb = (action: Action) => (action === 'folder' ? 'file' : action)
 
+export const name = (action: Action, split: boolean) =>
+  action === 'read' ? 'read & keep' : action === 'keep' && split ? 'keep unread' : action
+
 export const past = {
   delete: 'deleted',
   archive: 'archived',
   folder: 'filed',
   keep: 'kept',
+  read: 'marked read',
   unsubscribe: 'unsubscribed',
 }
 

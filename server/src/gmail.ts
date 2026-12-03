@@ -91,6 +91,7 @@ export function move(api: Api, ids: string[], action: Action, folders: string[],
     archive: [[], [source]],
     folder: [folders, [source]],
     keep: null,
+    read: [[], ['UNREAD']],
     unsubscribe: null,
   }[action]
   if (!labels) return Effect.void

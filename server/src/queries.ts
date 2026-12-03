@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
 import { Effect } from 'effect'
 import { db } from './db.ts'
 import { account } from './auth-schema.ts'
@@ -21,7 +21,7 @@ export const kept = (user: string) =>
     const rows = await db
       .select({ id: swipe.emailId })
       .from(swipe)
-      .where(and(eq(swipe.userId, user), eq(swipe.action, 'keep')))
+      .where(and(eq(swipe.userId, user), inArray(swipe.action, ['keep', 'read'])))
     return new Set(rows.map((row) => row.id))
   })
 
@@ -70,7 +70,7 @@ export const guessed = (user: string, from: string, guess: string) =>
 export const guess = (user: string, id: string) =>
   run<{ folders: string[]; sure: boolean }>(sql`
     select string_to_array(guess, ',') as folders, sure >= ${sure}::real as sure from email
-    where user_id = ${user} and id = ${id} and guess not in ('keep', 'delete', 'archive')`)
+    where user_id = ${user} and id = ${id} and guess not in ('keep', 'read', 'delete', 'archive')`)
 
 export const forget = (user: string, id: string) =>
   query(() => db.delete(email).where(and(eq(email.userId, user), eq(email.id, id))))
@@ -172,7 +172,7 @@ export const suggest = (user: string) =>
       where ${unsorted(user)} and e.guess is not null
       group by e."from", e.guess
     ) found
-    where guess <> 'keep' and count >= 5
+    where guess not in ('keep', 'read') and count >= 5
     order by count desc
     limit 20`)
 

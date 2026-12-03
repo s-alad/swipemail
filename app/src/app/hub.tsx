@@ -6,7 +6,7 @@ import { StyleSheet } from 'react-native-unistyles'
 import { Archive, ChevronRight, Plus, Trash2 } from 'lucide-react-native'
 import { auth, cleanups, folders, mail, progress, reading } from '../api'
 import { Avatar, Chips, Find, FolderRow, Screen, Stat, Stats, Tabs, Tree } from '../ui'
-import { cap, count, evidence, past, phrase, sorted, sorts, sum, tally, verb, where } from '../util'
+import { cap, count, evidence, moves, past, phrase, sorted, sum, tally, verb, where } from '../util'
 import { colors } from '../theme'
 
 const tabs = ['progress', 'folders', 'cleanups'] as const
@@ -46,7 +46,7 @@ function Progress() {
         {count(done)} of {count(done + inbox.left)} emails
       </Text>
       <View style={styles.bar}>
-        {sorts.map((action) => {
+        {moves.map((action) => {
           const n = tally(rows, action)
           return !!n && <View key={action} style={{ flex: n, minWidth: 5, backgroundColor: colors[action] }} />
         })}

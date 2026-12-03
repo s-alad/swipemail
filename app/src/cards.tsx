@@ -8,6 +8,7 @@ import {
   ArrowDownRight,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   ArrowUp,
   Check,
   Folder,
@@ -29,12 +30,13 @@ import {
 } from './api'
 import { Header, Stage, type Head } from './stage'
 import { Band, Button, Chips, Quad, Sample, Stats, Tick } from './ui'
-import { cap, count, evidence, flip, path, sorted, sorts, sum, tally, verb, where } from './util'
+import { cap, count, evidence, flip, moves, path, sorted, sorts, sum, tally, verb, where } from './util'
 import { colors, page } from './theme'
 
 const arrows = {
   delete: ArrowLeft,
-  keep: ArrowRight,
+  keep: ArrowUpRight,
+  read: ArrowRight,
   archive: ArrowDownLeft,
   folder: ArrowDownRight,
   unsubscribe: ArrowUp,
@@ -42,7 +44,16 @@ const arrows = {
 
 const lessons = [
   { action: 'delete', title: 'Swipe left to delete', text: "It goes to Gmail's trash and stays there for 30 days." },
-  { action: 'keep', title: 'Swipe right to keep', text: "It stays in your inbox and won't come up again." },
+  {
+    action: 'keep',
+    title: 'Swipe right and up to keep it unread',
+    text: "It stays in your inbox as it is and won't come up again.",
+  },
+  {
+    action: 'read',
+    title: 'Swipe right and down to mark it read',
+    text: 'It stays in your inbox too, marked as read.',
+  },
   {
     action: 'folder',
     title: 'Swipe down and right to file it',
@@ -90,9 +101,10 @@ export function Lesson({ step, left, onDone }: { step: number; left: number; onD
   return (
     <Stage
       id={action}
-      head={{ left, note: `practice ${step} of 5`, part: step / 5, bare: true }}
+      head={{ left, note: `practice ${step} of ${lessons.length}`, part: step / lessons.length, bare: true }}
       lit={action}
       reach={[action]}
+      split
       onSwipe={onDone}
     >
       <View style={[styles.card, styles.centered]}>
@@ -108,7 +120,7 @@ export function Lesson({ step, left, onDone }: { step: number; left: number; onD
 
 export function Tips({ head, onDone }: { head: Head; onDone: () => void }) {
   return (
-    <Stage id="tips" head={head} reach={sorts} onSwipe={onDone}>
+    <Stage id="tips" head={head} reach={moves} onSwipe={onDone}>
       <View style={styles.card}>
         <Text style={styles.big}>Before you start</Text>
         {tips.map(([Icon, text]) => (

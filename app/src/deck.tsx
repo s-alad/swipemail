@@ -22,7 +22,7 @@ import { Bulk, CaughtUp, Intro, Lesson, Offline, Round, Splitting, Tips, Waiting
 import { Header, icons, Stage, Status, type Head } from './stage'
 import EmailView from './email-view'
 import { Avatar, Loading, Sheet } from './ui'
-import { cap, count, day, past, sorts, where } from './util'
+import { cap, count, day, moves, past, where } from './util'
 import { colors, page } from './theme'
 
 export function Deck() {
@@ -38,16 +38,16 @@ export function Deck() {
   if (inbox.isError) return <Offline onRetry={() => inbox.refetch()} />
   if (!inbox.data) return <Loading />
   const { emails, left, cards } = inbox.data
-  const at = step ?? (intro || !cards ? 0 : 7)
+  const at = step ?? (intro || !cards ? 0 : 8)
   const head = {
     left,
     note: `${cards % 100} of 100`,
     part: (cards % 100) / 100,
     status: busy && <Status action={busy.action} text="Cleaning up…" busy />,
   }
-  if (at === 0) return <Intro left={left} onStart={() => setStep(1)} onSkip={() => setStep(7)} />
-  if (at < 6) return <Lesson step={at} left={left} onDone={() => setStep(at + 1)} />
-  if (at === 6) return <Tips head={head} onDone={() => setStep(7)} />
+  if (at === 0) return <Intro left={left} onStart={() => setStep(1)} onSkip={() => setStep(8)} />
+  if (at < 7) return <Lesson step={at} left={left} onDone={() => setStep(at + 1)} />
+  if (at === 7) return <Tips head={head} onDone={() => setStep(8)} />
   if (cards && cards % 100 === 0 && rested !== cards)
     return <Round left={left} round={cards / 100} onNext={() => setRested(cards)} />
   if (bulk) return <Bulk key={bulk.from + bulk.rule.guess} bulk={bulk} head={head} />
@@ -108,7 +108,7 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
     return (
       <Reader email={email} chips={chips} onClose={() => setOpen(false)}>
         <View style={styles.actions}>
-          {sorts.map((action) => {
+          {moves.map((action) => {
             const Icon = icons[action]
             return (
               <Pressable
@@ -145,7 +145,7 @@ function Sorting({ email, head }: { email: Email; head: Head }) {
           </>
         ),
       }}
-      reach={email.unsubscribe && !stamp ? [...sorts, 'unsubscribe'] : sorts}
+      reach={email.unsubscribe && !stamp ? [...moves, 'unsubscribe'] : moves}
       hold={['folder', 'unsubscribe']}
       onSwipe={act}
       onTap={() => setOpen(true)}
